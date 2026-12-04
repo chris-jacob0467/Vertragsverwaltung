@@ -2,7 +2,7 @@
 
 Eine kleine Web-App, mit der man Verträge, monatliche Fixkosten und Kündigungsfristen im Blick behält und Kündigungsschreiben aus Vorlagen erstellt.
 
-**App öffnen:** https://chris-jacob0467.github.io/vertragsverwaltung/
+**App öffnen:** https://chris-jacob0467.github.io/Vertragsverwaltung/
 
 ## Auf dem iPhone oder iPad installieren
 1. Den Link oben in **Safari** öffnen.
