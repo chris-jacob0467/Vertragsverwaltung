@@ -233,6 +233,12 @@ legend { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-
 .check { display: flex; gap: 10px; align-items: flex-start; font-size: .9rem; }
 .check input { margin-top: 3px; width: 18px; height: 18px; flex: none; }
 .acct-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.scanbox { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; justify-content: space-between; background: var(--surface-2); border: 1px dashed var(--line); border-radius: 10px; padding: 12px 14px; }
+.scanbox > div { display: grid; gap: 2px; min-width: 0; flex: 1 1 220px; }
+.scanbox .help { font-size: .8rem; color: var(--muted); }
+.field input.prefilled, .field select.prefilled, .field textarea.prefilled { background: var(--warn-bg); border-color: var(--accent); }
+#scanText summary { cursor: pointer; font-size: .85rem; color: var(--muted); }
+#scanText pre { white-space: pre-wrap; font-size: .75rem; max-height: 200px; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin: 8px 0 0; }
 .lock-badge { display: inline-flex; align-items: center; gap: 6px; font-size: .78rem; color: var(--ok); background: var(--ok-bg); border-radius: 999px; padding: 2px 10px; font-weight: 600; }
 </style>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -272,6 +278,13 @@ legend { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-
   <form id="formContract" method="dialog">
     <div class="dlg-head"><h2 id="dlgContractTitle">Vertrag</h2><button type="button" class="btn small" data-close>Schließen</button></div>
     <div class="dlg-body">
+      <div class="scanbox">
+        <div><strong>Police oder Vertrag scannen</strong><span class="help">Foto oder PDF wählen. Die Texterkennung läuft nur auf diesem Gerät, nichts wird hochgeladen.</span></div>
+        <label class="btn accent" for="scanFile">Foto / PDF wählen</label>
+        <input type="file" id="scanFile" class="vh" accept="image/*,application/pdf" multiple>
+      </div>
+      <div id="scanStatus" class="info" role="status" hidden></div>
+      <details id="scanText" hidden><summary>Erkannten Text anzeigen</summary><pre id="scanTextPre"></pre></details>
       <div class="form-grid">
         <div class="field"><label for="f_name">Bezeichnung *</label><input id="f_name" name="name" required placeholder="z. B. Hausratversicherung"></div>
         <div class="field"><label for="f_provider">Anbieter *</label><input id="f_provider" name="provider" required placeholder="z. B. Musterversicherung AG"></div>
@@ -755,7 +768,7 @@ Mit freundlichen Grüßen
     return `
       <div class="section-head">
         <div><h2>${state.cat ? esc(state.cat) : "Alle Verträge"}</h2><p class="sub">${list.length} angezeigt · ${esc(eur.format(sumM))} pro Monat aktiv</p></div>
-        <button class="btn primary" data-act="new-contract" ${canWrite ? "" : "disabled"}>+ Vertrag hinzufügen</button>
+        <span style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="scan-new">Police scannen</button><button class="btn primary" data-act="new-contract" ${canWrite ? "" : "disabled"}>+ Vertrag hinzufügen</button></span>
       </div>
       <div class="toolbar">
         <input type="search" id="search" placeholder="Suchen nach Name, Anbieter, Nummer …" value="${esc(state.q)}" aria-label="Verträge durchsuchen">
@@ -896,6 +909,7 @@ Mit freundlichen Grüßen
     $("#f_interval").value = String(d.interval || 1); $("#f_renew").value = String(d.renew ?? 1);
     $("#f_noticeUnit").value = d.noticeUnit || "m"; $("#f_status").value = d.status || "aktiv";
     $("#btnDelete").hidden = !c; $("#delConfirm").hidden = true;
+    scanStatus(""); $("#scanText").hidden = true; formC.querySelectorAll(".prefilled").forEach(el => el.classList.remove("prefilled"));
     toggleCancelled();
     $("#btnSaveContract").disabled = !canWrite;
     dlgC.showModal();
@@ -926,6 +940,227 @@ Mit freundlichen Grüßen
   $("#delYes").addEventListener("click", async () => {
     try { await store.deleteContract(state.editing); dlgC.close(); toast("Vertrag gelöscht"); } catch (err) { toast(failMsg(err)); }
   });
+
+  // ---------- Police scannen: Texterkennung auf dem Gerät ----------
+  const TESS_URL = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
+  const PDF_URL = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+  const PDF_WORKER = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  let ocrWorker = null;
+  const loadScript = (src) => new Promise((res, rej) => {
+    if (document.querySelector(`script[data-src="${src}"]`)) return res();
+    const el = document.createElement("script"); el.src = src; el.dataset.src = src;
+    el.onload = res; el.onerror = () => { el.remove(); rej(new Error("load")); };
+    document.head.appendChild(el);
+  });
+  function scanStatus(t) { const el = $("#scanStatus"); el.hidden = !t; el.textContent = t || ""; }
+  async function getOcr() {
+    if (ocrWorker) return ocrWorker;
+    scanStatus("Texterkennung wird geladen … (nur beim ersten Mal, einige MB)");
+    await loadScript(TESS_URL);
+    ocrWorker = await Tesseract.createWorker("deu", 1, {
+      logger: (m) => { if (m.status === "recognizing text") scanStatus(`Text wird erkannt … ${Math.round((m.progress || 0) * 100)} %`); }
+    });
+    return ocrWorker;
+  }
+  async function imageToCanvas(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+      const sc = Math.min(1, 2400 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.naturalWidth * sc); c.height = Math.round(img.naturalHeight * sc);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      return c;
+    } finally { URL.revokeObjectURL(url); }
+  }
+  async function readPdf(file) {
+    await loadScript(PDF_URL);
+    pdfjsLib.GlobalWorkerOptions.workerSrc = PDF_WORKER;
+    const doc = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+    let text = ""; const canvases = [];
+    for (let n = 1; n <= Math.min(doc.numPages, 4); n++) {
+      const page = await doc.getPage(n);
+      const tc = await page.getTextContent();
+      const rows = [];
+      for (const it of tc.items) {
+        if (!it.str) continue;
+        const y = it.transform[5], x = it.transform[4];
+        let row = rows.find(r => Math.abs(r.y - y) < 3);
+        if (!row) { row = { y, items: [] }; rows.push(row); }
+        row.items.push({ x, s: it.str });
+      }
+      rows.sort((a, b) => b.y - a.y);
+      const pageText = rows.map(r => r.items.sort((a, b) => a.x - b.x).map(i => i.s).join(" ")).join("\n");
+      if (pageText.replace(/\s/g, "").length > 60) text += pageText + "\n";
+      else {
+        const vp = page.getViewport({ scale: 2 });
+        const c = document.createElement("canvas"); c.width = vp.width; c.height = vp.height;
+        await page.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+        canvases.push(c);
+      }
+    }
+    return { text, canvases };
+  }
+
+  const INSURERS = ["Allianz Direct", "Allianz", "AXA", "HUK24", "HUK-COBURG", "HUK Coburg", "ERGO", "Generali", "R+V", "DEVK", "SIGNAL IDUNA", "Debeka", "Gothaer", "Zurich", "Württembergische", "WWK", "LVM", "VHV", "Barmenia", "Continentale", "Alte Leipziger", "Nürnberger", "HDI", "Provinzial", "SV SparkassenVersicherung", "Versicherungskammer Bayern", "Concordia", "VGH", "Helvetia", "Baloise", "Basler", "HanseMerkur", "Hanse Merkur", "ARAG", "ROLAND", "Mecklenburgische", "WGV", "CosmosDirekt", "Admiral Direkt", "Verti", "DA Direkt", "Getsafe", "wefox", "Friday", "Hiscox", "Janitos", "Ammerländer", "Haftpflichtkasse", "InterRisk", "die Bayerische", "Volkswohl Bund", "Swiss Life", "Stuttgarter", "Canada Life", "Hallesche", "DKV", "Itzehoer", "Öffentliche", "ADAC", "Feuersozietät", "Rhion", "uniVersa", "Dialog", "Neodigital", "Adcuri", "Konzept & Marketing", "Degenia", "Grundeigentümer-Versicherung", "GVO", "Domcura", "Bavaria Direkt", "Medien-Versicherung", "Waldenburger", "BGV", "Badische", "Dela", "Europa Versicherung", "Mannheimer", "Nürnberger", "Condor", "Neue Leben", "Targo", "Ideal", "Signal", "Huk"];
+  const TYPES = [
+    [/tierhalter|hundehalter|pferdehalter/i, "Tierhalterhaftpflicht"],
+    [/haus-?\s*und\s*grundbesitzer/i, "Haus- und Grundbesitzerhaftpflicht"],
+    [/privat[\s-]*haftpflicht|private\s+haftpflicht/i, "Privathaftpflichtversicherung"],
+    [/hausrat/i, "Hausratversicherung"],
+    [/wohngeb[äa]ude/i, "Wohngebäudeversicherung"],
+    [/kfz|kraftfahr|autoversicherung|teilkasko|vollkasko|fahrzeugversicherung/i, "Kfz-Versicherung"],
+    [/rechtsschutz/i, "Rechtsschutzversicherung"],
+    [/berufsunf[äa]hig/i, "Berufsunfähigkeitsversicherung"],
+    [/risiko-?\s*leben/i, "Risikolebensversicherung"],
+    [/zahnzusatz|zahnversicherung/i, "Zahnzusatzversicherung"],
+    [/krankenzusatz|zusatzversicherung/i, "Krankenzusatzversicherung"],
+    [/pflegezusatz|pflegetagegeld|pflegeversicherung/i, "Pflegezusatzversicherung"],
+    [/unfallversicherung|unfall-?versicherung/i, "Unfallversicherung"],
+    [/reisekranken|reiseversicherung|reiser[üu]cktritt/i, "Reiseversicherung"],
+    [/rentenversicherung|altersvorsorge/i, "Rentenversicherung"],
+    [/lebensversicherung/i, "Lebensversicherung"],
+    [/glasversicherung/i, "Glasversicherung"],
+    [/handyversicherung|elektronikversicherung|ger[äa]teversicherung/i, "Geräteversicherung"],
+    [/fahrradversicherung/i, "Fahrradversicherung"],
+    [/haftpflicht/i, "Haftpflichtversicherung"]
+  ];
+  const WORDNUM = { ein: 1, eins: 1, einen: 1, einem: 1, einer: 1, zwei: 2, drei: 3, vier: 4, fünf: 5, fuenf: 5, sechs: 6, zwölf: 12, zwoelf: 12 };
+  const toNum = (w) => { w = String(w).toLowerCase(); return /^\d+$/.test(w) ? Number(w) : (WORDNUM[w] || 0); };
+  const AMOUNT = /(?:€|EUR|Euro)?\s*(\d{1,3}(?:[.\s]\d{3})*|\d+),(\d{2})(?!\d)\s*(?:€|EUR|Euro)?/i;
+  const DATE = /(\d{1,2})\s?\.\s?(\d{1,2})\s?\.\s?(\d{4}|\d{2})(?!\d)/;
+  const DATE_G = new RegExp(DATE.source, "g");
+  function parseDate(m) { if (!m) return ""; let y = Number(m[3]); if (y < 100) y += 2000; const d = Number(m[1]), mo = Number(m[2]); if (d < 1 || d > 31 || mo < 1 || mo > 12 || y < 1990 || y > 2100) return ""; return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`; }
+  function intervalIn(t) {
+    t = t.toLowerCase();
+    if (/viertelj[äa]hr|quartal/.test(t)) return 3;
+    if (/halbj[äa]hr/.test(t)) return 6;
+    if (/monatlich|je monat|pro monat|\bmtl\b|monatsbeitrag/.test(t)) return 1;
+    if (/j[äa]hrlich|pro jahr|je jahr|jahresbeitrag|jahresprämie|p\.\s?a\./.test(t)) return 12;
+    return 0;
+  }
+  function labeledValue(lines, labelRe) {
+    for (let i = 0; i < lines.length; i++) {
+      const m = lines[i].match(labelRe); if (!m) continue;
+      const rest = lines[i].slice(m.index + m[0].length).replace(/^[\s:.#-]+/, "");
+      const pick = (str) => { const v = (str.match(/^([A-Z0-9][A-Z0-9./-]*(?:\s[A-Z0-9./-]+){0,3})/i) || [])[1]; return v && /\d/.test(v) && v.replace(/\D/g, "").length >= 3 ? v.replace(/[\s.]+$/, "").slice(0, 40) : ""; };
+      const v = pick(rest) || (i + 1 < lines.length ? pick(lines[i + 1].trim()) : "");
+      if (v) return v;
+    }
+    return "";
+  }
+  function parsePolicy(text) {
+    const lines = text.split(/\n/).map(l => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+    const all = lines.join("\n"), low = all.toLowerCase();
+    const r = {};
+    // Anbieter: was im Text zuerst vorkommt (meist der Briefkopf)
+    let firstIdx = Infinity;
+    for (const name of INSURERS) {
+      const re = new RegExp("(^|[^a-zäöü])" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s|-/g, "[\\s-]?"), "i");
+      const m = all.match(re);
+      if (m && m.index < firstIdx) { firstIdx = m.index; r.provider = name === "Huk" ? "HUK-COBURG" : name; }
+    }
+    const gm = all.match(/^[^\n]{0,60}?versicherung\w*[^\n]{0,30}?(\bAG\b|a\.\s?G\.|\bSE\b|\bGmbH\b|\bVVaG\b)/im);
+    if (gm && gm.index < firstIdx) r.provider = gm[0].trim().slice(0, 60);
+    // Art der Versicherung
+    for (const [re, label] of TYPES) if (re.test(all)) { r.name = label; break; }
+    const isInsurance = !!r.name || /versicherung|versicherungsschein|police|prämie/i.test(all);
+    if (isInsurance) r.category = "Versicherungen";
+    if (!r.name && isInsurance) r.name = "Versicherung";
+    // Nummern
+    r.contractNo = labeledValue(lines, /(versicherungsschein|vers\.?-?schein|versicherungs|vertrags|police[nr]*|vs|vers)\s*-?\s*(nummer|nr\.?|no\.?)/i);
+    r.customerNo = labeledValue(lines, /(kunden|mitglieds|kd\.?)\s*-?\s*(nummer|nr\.?)/i);
+    // Beitrag
+    let best = null;
+    lines.forEach((l, i) => {
+      if (!/beitrag|pr[äa]mie|zahlbetrag|zu zahlen|gesamt|betrag/i.test(l)) return;
+      let m = l.match(AMOUNT), src = l;
+      if (!m && lines[i + 1]) { m = lines[i + 1].match(AMOUNT); src = l + " " + lines[i + 1]; }
+      if (!m) return;
+      let score = 1;
+      if (/gesamt|zu zahlen|zahlbetrag|insgesamt|endbeitrag/i.test(l)) score += 3;
+      if (/beitrag|pr[äa]mie/i.test(l)) score += 2;
+      if (intervalIn(src)) score += 1;
+      if (/steuer|nachlass|rabatt|selbstbeteiligung|deckungssumme|versicherungssumme/i.test(l)) score -= 4;
+      const val = Number(m[1].replace(/[.\s]/g, "") + "." + m[2]);
+      if (val <= 0 || val > 20000) return;
+      if (!best || score > best.score || (score === best.score && /gesamt/i.test(l))) best = { score, val, src };
+    });
+    if (best && best.score > 0) { r.cost = best.val; r.interval = intervalIn(best.src) || intervalIn(all) || 0; }
+    else { const iv = intervalIn(all); if (iv) r.interval = iv; }
+    // Daten
+    lines.forEach((l, i) => {
+      const dates = [...l.matchAll(DATE_G)].map(parseDate).filter(Boolean);
+      if (/dauer|laufzeit|zeitraum|versicherungsperiode/i.test(l) && dates.length >= 2) { r.start ||= dates[0]; r.end ||= dates[1]; return; }
+      const next = () => (lines[i + 1] ? parseDate(lines[i + 1].match(DATE)) : "");
+      if (!r.start && /versicherungsbeginn|vertragsbeginn|\bbeginn\b|g[üu]ltig ab|beginnt am/i.test(l)) r.start = dates[0] || next();
+      if (!r.end && /ablauf|vertragsende|versicherungsende|endet am|\bende\b/i.test(l)) r.end = dates[0] || next();
+    });
+    if (r.start && r.end) {
+      const a = parseISO(r.start), b = parseISO(r.end);
+      const months = Math.round((b - a) / 86400000 / 30.4375);
+      if (months >= 1 && months <= 600) r.term = months;
+    }
+    if (!r.term) { const m = low.match(/(?:laufzeit|vertragsdauer|dauer)[^\n]{0,30}?(\d+|ein|eins|einem|zwei|drei|vier|fünf)\s*jahr/); if (m && toNum(m[1])) r.term = toNum(m[1]) * 12; }
+    if (/verl[äa]ngert sich[^\n]{0,60}?(jeweils\s*)?um\s*(ein|1)\s*jahr|stillschweigend[^\n]{0,40}jahr/i.test(all)) r.renew = 12;
+    else if (/verl[äa]ngert sich[^\n]{0,60}?monat/i.test(all)) r.renew = 1;
+    else if (isInsurance) r.renew = 12;
+    // Kündigungsfrist
+    const nm = low.match(/k[üu]ndigungsfrist[^\n]{0,50}?(\d+|ein\w*|zwei|drei|vier|sechs)\s*(monat|woche|tag)/) ||
+               low.match(/(\d+|ein\w*|zwei|drei|vier|sechs)\s*(monat|woche|tag)\w*\s*(?:vor|zum)\s*(?:dem\s*)?(?:ablauf|ende|schluss)/);
+    if (nm && toNum(nm[1])) { r.noticeVal = toNum(nm[1]); r.noticeUnit = nm[2].startsWith("monat") ? "m" : nm[2].startsWith("woche") ? "w" : "d"; }
+    return r;
+  }
+  function applyScan(r, text) {
+    const editing = !!state.editing;
+    const set = (id, v) => { const el = $(id); if (v === undefined || v === "" || v === 0 || el == null) return false; if (editing && el.value && el.value !== "0") return false; el.value = String(v); el.classList.add("prefilled"); return true; };
+    const found = [], missing = [];
+    const chk = (label, ok) => (ok ? found : missing).push(label);
+    chk("Art", set("#f_name", r.name));
+    chk("Anbieter", set("#f_provider", r.provider));
+    if (r.category) set("#f_category", r.category);
+    chk("Vertragsnummer", set("#f_contractNo", r.contractNo));
+    if (r.customerNo) set("#f_customerNo", r.customerNo);
+    chk("Beitrag", set("#f_cost", r.cost));
+    chk("Zahlungsweise", set("#f_interval", r.interval));
+    chk("Beginn", set("#f_start", r.start));
+    chk("Laufzeit", set("#f_term", r.term));
+    if (r.renew) set("#f_renew", r.renew);
+    chk("Kündigungsfrist", set("#f_noticeVal", r.noticeVal));
+    if (r.noticeUnit) set("#f_noticeUnit", r.noticeUnit);
+    $("#scanTextPre").textContent = text.trim() || "(kein Text erkannt)";
+    $("#scanText").hidden = false;
+    if (!found.length) scanStatus("Leider wurden keine Angaben erkannt. Tipp: Foto gerade von oben, hell und ohne Schatten aufnehmen, oder die Angaben von Hand eintragen.");
+    else scanStatus(`Erkannt: ${found.join(", ")}. ${missing.length ? "Nicht gefunden: " + missing.join(", ") + ". " : ""}Die gelb markierten Felder bitte prüfen, dann speichern.`);
+  }
+  async function runScan(files) {
+    let text = "";
+    try {
+      for (const f of files) {
+        if (f.type === "application/pdf" || /\.pdf$/i.test(f.name)) {
+          scanStatus("PDF wird gelesen …");
+          const res = await readPdf(f);
+          text += res.text;
+          for (const c of res.canvases) { const w = await getOcr(); text += (await w.recognize(c)).data.text + "\n"; }
+        } else {
+          scanStatus("Foto wird vorbereitet …");
+          const c = await imageToCanvas(f);
+          const w = await getOcr();
+          text += (await w.recognize(c)).data.text + "\n";
+        }
+      }
+    } catch (e) {
+      console.error(e);
+      scanStatus("Die Texterkennung konnte nicht geladen werden oder die Datei ist nicht lesbar. Bitte Internetverbindung prüfen und erneut versuchen.");
+      return;
+    }
+    applyScan(parsePolicy(text), text);
+  }
+  $("#scanFile").addEventListener("change", (e) => {
+    const files = [...(e.target.files || [])]; e.target.value = "";
+    if (files.length) runScan(files);
+  });
+  window.__parsePolicy = parsePolicy;
 
   // ---------- Vorlagen-Dialog ----------
   const dlgT = $("#dlgTemplate"), formT = $("#formTemplate");
@@ -1039,6 +1274,7 @@ Mit freundlichen Grüßen
     const b = e.target.closest("[data-act]"); if (!b) return;
     const act = b.dataset.act, id = b.dataset.id;
     if (act === "new-contract") openContract(null);
+    else if (act === "scan-new") { openContract(null, "Versicherungen"); $("#scanFile").click(); }
     else if (act === "edit") openContract(id);
     else if (act === "letter") openLetter(id, null);
     else if (act === "letter-tpl") openLetter(null, id);
