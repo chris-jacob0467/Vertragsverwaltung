@@ -219,10 +219,30 @@ legend { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-
 .toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 10px 18px; border-radius: 8px; font-size: .9rem; z-index: 50; box-shadow: var(--shadow); max-width: calc(100vw - 32px); }
 @media (prefers-reduced-motion: no-preference) { .toast { animation: up .2s ease-out; } @keyframes up { from { transform: translate(-50%, 8px); opacity: 0; } } }
 .loading { color: var(--muted); padding: 20px 0; }
+.auth { min-height: 100vh; display: grid; place-items: center; padding-block: max(24px, env(safe-area-inset-top, 0px)) 32px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.auth-card { width: min(440px, 100%); background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 24px 22px; box-shadow: var(--shadow); display: grid; gap: 14px; }
+.auth-card .brand { padding: 0; }
+.auth-card h2 { font-size: 1.25rem; }
+.auth-card p { margin: 0; color: var(--muted); font-size: .9rem; }
+.auth-card .btn { justify-content: center; }
+.auth-links { display: flex; flex-wrap: wrap; gap: 6px 16px; justify-content: space-between; font-size: .88rem; }
+.linkbtn { background: none; border: none; padding: 0; color: var(--ink); text-decoration: underline; cursor: pointer; font-size: inherit; }
+.err { background: var(--crit-bg); color: var(--crit); border-radius: 8px; padding: 8px 12px; font-size: .88rem; }
+.info { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; font-size: .85rem; color: var(--fg); }
+.code { font-family: var(--font-mono); font-size: 1.15rem; letter-spacing: .04em; background: var(--surface-2); border: 1px dashed var(--line); border-radius: 10px; padding: 14px; text-align: center; word-break: break-word; user-select: all; -webkit-user-select: all; }
+.check { display: flex; gap: 10px; align-items: flex-start; font-size: .9rem; }
+.check input { margin-top: 3px; width: 18px; height: 18px; flex: none; }
+.acct-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.lock-badge { display: inline-flex; align-items: center; gap: 6px; font-size: .78rem; color: var(--ok); background: var(--ok-bg); border-radius: 999px; padding: 2px 10px; font-weight: 600; }
 </style>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 </head>
 <body>
 
+<section id="auth" class="auth" hidden></section>
+<div id="app" hidden>
 <header class="top">
   <div class="wrap">
     <div class="brand">
@@ -246,6 +266,7 @@ legend { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-
   <div id="view"><p class="loading">Ihre Verträge werden geladen …</p></div>
 </main>
 
+</div>
 <!-- Vertrag bearbeiten -->
 <dialog id="dlgContract" aria-labelledby="dlgContractTitle">
   <form id="formContract" method="dialog">
@@ -436,23 +457,96 @@ Mit freundlichen Grüßen
     loaded: false, editing: null, editingTpl: null, letterFor: null, catOrder: [], dragging: false
   };
   let canWrite = true;
-  const KEY = "vertragsordner.v1";
-  function persist() {
+  const OLD_KEY = "vertragsordner.v1", BACKUP_KEY = "vertragsordner.lastBackup";
+  try { state.lastBackup = localStorage.getItem(BACKUP_KEY) || ""; } catch {}
+  function readOldLocal() {
     try {
-      localStorage.setItem(KEY, JSON.stringify({ contracts: state.contracts, templates: state.templates, profile: state.profile, catOrder: state.catOrder, lastBackup: state.lastBackup || "" }));
-    } catch (e) { const err = new Error("storage"); err.code = "storage"; throw err; }
+      const d = JSON.parse(localStorage.getItem(OLD_KEY) || "null");
+      if (d && Array.isArray(d.contracts) && d.contracts.length) return d;
+    } catch {}
+    return null;
   }
-  function loadLocal() {
-    try {
-      const d = JSON.parse(localStorage.getItem(KEY) || "null");
-      if (d && typeof d === "object") {
-        state.contracts = Array.isArray(d.contracts) ? d.contracts : [];
-        state.templates = Array.isArray(d.templates) ? d.templates : [];
-        state.profile = d.profile && typeof d.profile === "object" ? d.profile : {};
-        state.catOrder = Array.isArray(d.catOrder) ? d.catOrder.map(String) : [];
-        state.lastBackup = d.lastBackup || "";
-      }
-    } catch (e) { setNotice("Gespeicherte Daten konnten nicht gelesen werden."); }
+
+  // ---------- Cloud (Firebase, Frankfurt) & Ende-zu-Ende-Verschlüsselung ----------
+  const FIREBASE_CONFIG = {
+    apiKey: "AIzaSyDaVyJTtItJrAZl71R2QLn0wTeniq9OH5Y",
+    authDomain: "vertragsverwaltung-c1152.firebaseapp.com",
+    projectId: "vertragsverwaltung-c1152",
+    storageBucket: "vertragsverwaltung-c1152.firebasestorage.app",
+    messagingSenderId: "931238031282",
+    appId: "1:931238031282:web:10efd29289adc5433efeab"
+  };
+  let fbAuth = null, fs = null, user = null, dataKey = null, unsubItems = null, pendingPw = null, snapSeq = 0;
+  const docIds = new Map();
+  const te = new TextEncoder(), td = new TextDecoder();
+  const b64 = (buf) => { const u = new Uint8Array(buf); let x = ""; for (let i = 0; i < u.length; i += 0x8000) x += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(x); };
+  const unb64 = (v) => Uint8Array.from(atob(v), c => c.charCodeAt(0));
+  const rand = (n) => crypto.getRandomValues(new Uint8Array(n));
+  const PW_ITER = 600000, RC_ITER = 200000;
+  const CODE_ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  function makeCode() { const r = rand(24); let c = ""; for (let i = 0; i < 24; i++) c += CODE_ALPHA[r[i] & 31]; return c.match(/.{4}/g).join("-"); }
+  const normCode = (c) => String(c || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/O/g, "0").replace(/I/g, "1");
+  async function kek(secret, salt, iter) {
+    const base = await crypto.subtle.importKey("raw", te.encode(secret), "PBKDF2", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: iter, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["wrapKey", "unwrapKey"]);
+  }
+  async function wrapWith(key, secret, iter) {
+    const salt = rand(16), iv = rand(12);
+    const k = await kek(secret, salt, iter);
+    const w = await crypto.subtle.wrapKey("raw", key, k, { name: "AES-GCM", iv });
+    return { salt: b64(salt), iv: b64(iv), wrapped: b64(w), iter };
+  }
+  async function unwrapWith(box, secret, extractable) {
+    const k = await kek(secret, unb64(box.salt), box.iter);
+    return crypto.subtle.unwrapKey("raw", unb64(box.wrapped), k, { name: "AES-GCM", iv: unb64(box.iv) }, { name: "AES-GCM", length: 256 }, extractable, ["encrypt", "decrypt"]);
+  }
+  async function lockedCopy(key) { const raw = await crypto.subtle.exportKey("raw", key); return crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]); }
+  async function sealItem(obj) {
+    const iv = rand(12);
+    const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, dataKey, te.encode(JSON.stringify(obj)));
+    return { v: 1, iv: b64(iv), ct: b64(ct), at: firebase.firestore.FieldValue.serverTimestamp() };
+  }
+  async function openItem(d) {
+    const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(d.iv) }, dataKey, unb64(d.ct));
+    return JSON.parse(td.decode(pt));
+  }
+  // Schlüssel lokal (nicht auslesbar) merken, damit nicht bei jedem Start das Passwort nötig ist
+  function idb() { return new Promise((res, rej) => { const r = indexedDB.open("vertragsordner-keys", 1); r.onupgradeneeded = () => r.result.createObjectStore("k"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+  async function keyGet(uid) { try { const d = await idb(); return await new Promise((res) => { const q = d.transaction("k").objectStore("k").get(uid); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); }); } catch { return null; } }
+  async function keyPut(uid, key) { try { const d = await idb(); await new Promise((res) => { const t = d.transaction("k", "readwrite"); t.objectStore("k").put(key, uid); t.oncomplete = res; t.onerror = res; t.onabort = res; }); } catch {} }
+  async function keyClear() { try { const d = await idb(); await new Promise((res) => { const t = d.transaction("k", "readwrite"); t.objectStore("k").clear(); t.oncomplete = res; t.onerror = res; }); } catch {} }
+
+  const userDoc = () => fs.collection("users").doc(user.uid);
+  const itemsCol = () => userDoc().collection("items");
+  const keysDoc = () => userDoc().collection("meta").doc("keys");
+  const itemKey = (kind, id) => kind + ":" + id;
+  function writeFailed(err) { console.error(err); toast(err && err.code === "permission-denied" ? "Keine Berechtigung zum Speichern. Bitte neu anmelden." : "Speichern in der Cloud fehlgeschlagen."); }
+  async function putItem(kind, id, data) {
+    const k = itemKey(kind, id); let did = docIds.get(k);
+    if (!did) { did = itemsCol().doc().id; docIds.set(k, did); }
+    const sealed = await sealItem({ kind, id, data });
+    itemsCol().doc(did).set(sealed).catch(writeFailed); // nicht warten: funktioniert auch offline
+  }
+  function delItem(kind, id) {
+    const k = itemKey(kind, id), did = docIds.get(k);
+    if (!did) return;
+    docIds.delete(k);
+    itemsCol().doc(did).delete().catch(writeFailed);
+  }
+  async function replaceAll(p) {
+    const ops = [];
+    for (const did of docIds.values()) ops.push({ del: did });
+    docIds.clear();
+    const add = async (kind, id, data) => { const did = itemsCol().doc().id; docIds.set(itemKey(kind, id), did); ops.push({ set: did, data: await sealItem({ kind, id, data }) }); };
+    for (const c of p.contracts) { const { id, ...d } = c; await add("contract", id, d); }
+    for (const t of p.templates) { const { id, ...d } = t; await add("template", id, d); }
+    if (p.profile && Object.keys(p.profile).length) await add("profile", "me", p.profile);
+    if (p.catOrder && p.catOrder.length) await add("layout", "order", { catOrder: p.catOrder });
+    for (let i = 0; i < ops.length; i += 400) {
+      const b = fs.batch();
+      for (const o of ops.slice(i, i + 400)) { if (o.del) b.delete(itemsCol().doc(o.del)); else b.set(itemsCol().doc(o.set), o.data); }
+      b.commit().catch(writeFailed);
+    }
   }
   function upsert(list, id, data) { const i = list.findIndex(x => x.id === id); if (i >= 0) list[i] = { ...data, id }; else list.push({ ...data, id }); }
   async function saveFile(name, text, type) {
@@ -530,12 +624,12 @@ Mit freundlichen Grüßen
 
   // ---------- Speicher ----------
   const store = {
-    async saveContract(id, data) { upsert(state.contracts, id, data); persist(); render(); },
-    async deleteContract(id) { state.contracts = state.contracts.filter(c => c.id !== id); persist(); render(); },
-    async saveTemplate(id, data) { upsert(state.templates, id, data); persist(); render(); },
-    async deleteTemplate(id) { state.templates = state.templates.filter(t => t.id !== id); persist(); render(); },
-    async saveProfile(data) { state.profile = data; persist(); render(); },
-    async saveLayout(data) { state.catOrder = data.catOrder || []; persist(); render(); }
+    async saveContract(id, data) { upsert(state.contracts, id, data); render(); await putItem("contract", id, data); },
+    async deleteContract(id) { state.contracts = state.contracts.filter(c => c.id !== id); render(); delItem("contract", id); },
+    async saveTemplate(id, data) { upsert(state.templates, id, data); render(); await putItem("template", id, data); },
+    async deleteTemplate(id) { state.templates = state.templates.filter(t => t.id !== id); render(); delItem("template", id); },
+    async saveProfile(data) { state.profile = data; render(); await putItem("profile", "me", data); },
+    async saveLayout(data) { state.catOrder = data.catOrder || []; render(); await putItem("layout", "order", { catOrder: state.catOrder }); }
   };
   const newId = () => "v" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   function failMsg(e) {
@@ -573,7 +667,7 @@ Mit freundlichen Grüßen
   function viewOverview() {
     const active = state.contracts.filter(isActive);
     const all = state.contracts;
-    if (!all.length) return emptyState();
+    if (!all.length) return (state.oldLocal ? `<div class="notice">Auf diesem Gerät sind noch <strong>${state.oldLocal.contracts.length} Verträge</strong> aus der vorherigen Version gespeichert. <button class="btn small primary" data-act="migrate">In die Cloud übernehmen</button> <button class="btn small" data-act="migrate-skip">Nicht übernehmen</button></div>` : "") + emptyState();
     const totalM = active.reduce((s, c) => s + monthly(c), 0);
     const withS = active.map(c => ({ c, s: schedule(c) })).map(x => ({ ...x, u: urgency(x.s) }));
     const upcoming = withS.filter(x => x.s.deadline).sort((a, b) => a.s.deadline - b.s.deadline);
@@ -592,7 +686,8 @@ Mit freundlichen Grüßen
     const lb = state.lastBackup ? new Date(state.lastBackup) : null;
     const needBackup = !lb || (Date.now() - lb.getTime()) > 30 * 86400000;
     return `
-      ${needBackup ? `<div class="notice">Ihre Daten liegen nur auf diesem Gerät. ${lb ? "Die letzte Sicherung ist über 30 Tage alt." : "Sie haben noch keine Sicherung erstellt."} <a href="#absender">Jetzt sichern</a></div>` : ""}
+      ${state.oldLocal ? `<div class="notice">Auf diesem Gerät sind noch <strong>${state.oldLocal.contracts.length} Verträge</strong> aus der vorherigen Version gespeichert (ohne Cloud). <span style="display:inline-flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn small primary" data-act="migrate">In die Cloud übernehmen</button><button class="btn small" data-act="migrate-skip">Nicht übernehmen</button></span></div>` : ""}
+      ${needBackup && all.length ? `<div class="notice" style="background:var(--surface-2)">${lb ? "Ihre letzte Sicherungsdatei ist über 30 Tage alt." : "Sie haben noch keine Sicherungsdatei erstellt."} Sie hilft, falls Sie Passwort und Wiederherstellungscode verlieren. <a href="#absender">Jetzt sichern</a></div>` : ""}
       ${examples ? `<div class="notice" style="background:var(--surface-2)">Die Einträge mit dem Hinweis <strong>Beispiel</strong> sind Beispieldaten zum Ausprobieren. <button class="btn small" data-act="clear-examples" style="margin-left:6px">Beispiele löschen</button></div>` : ""}
       <div class="stats">
         <div class="stat"><div class="label">Fixkosten pro Monat</div><div class="value">${esc(eur.format(totalM))}</div><div class="hint">${active.length} aktive Verträge</div></div>
@@ -743,7 +838,7 @@ Mit freundlichen Grüßen
       </form>
       <section class="panel" style="max-width:640px;margin-top:16px">
         <h3>Sicherung &amp; Übertragung</h3>
-        <p class="sub">Ihre Verträge werden nur auf diesem Gerät gespeichert, nicht im Internet. Sichern Sie sie regelmäßig, zum Beispiel in iCloud Drive („In Dateien sichern“). Mit derselben Datei übertragen Sie Ihre Verträge auf ein anderes Gerät, etwa vom iPhone aufs iPad.</p>
+        <p class="sub">Ihre Verträge werden automatisch verschlüsselt in der Cloud gespeichert und auf allen Ihren Geräten abgeglichen. Eine zusätzliche Sicherungsdatei, zum Beispiel in iCloud Drive („In Dateien sichern“), schützt Sie, falls Sie Passwort und Wiederherstellungscode verlieren. Achtung: Die Sicherungsdatei selbst ist nicht verschlüsselt.</p>
         <p class="sub">Letzte Sicherung: <span class="mono">${state.lastBackup ? esc(fmtDate(new Date(state.lastBackup))) : "noch keine"}</span></p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
           <button type="button" class="btn primary" data-act="export">Sicherung erstellen</button>
@@ -757,7 +852,32 @@ Mit freundlichen Grüßen
             <button type="button" class="btn small" data-act="import-merge">Hinzufügen</button>
             <button type="button" class="btn small danger" data-act="import-replace">Alles ersetzen</button>
           </span></div>` : ""}
-      </section>`;
+      </section>
+      ${accountPanel()}`;
+  }
+  function accountPanel() {
+    const m = state.acctMode;
+    return `<section class="panel" style="max-width:640px;margin-top:16px">
+      <h3>Konto &amp; Sicherheit</h3>
+      <p class="sub">Angemeldet als <strong>${esc(user && user.email)}</strong> · <span class="lock-badge">Ende-zu-Ende-verschlüsselt</span></p>
+      <p class="sub" style="margin-top:8px">Ihre Verträge werden auf Ihrem Gerät verschlüsselt, bevor sie in die Cloud (Google Firebase, Rechenzentrum Frankfurt) übertragen werden. Ohne Ihr Passwort oder Ihren Wiederherstellungscode kann niemand sie lesen, auch nicht der Betreiber der App oder Google.</p>
+      ${m === "pw" ? `<form id="formPw" class="form-grid" style="margin-top:12px">
+          <div class="field full"><label for="pw_old">Aktuelles Passwort</label><input id="pw_old" type="password" autocomplete="current-password" required></div>
+          <div class="field"><label for="pw_new">Neues Passwort</label><input id="pw_new" type="password" autocomplete="new-password" minlength="10" required></div>
+          <div class="field"><label for="pw_new2">Neues Passwort wiederholen</label><input id="pw_new2" type="password" autocomplete="new-password" minlength="10" required></div>
+          <div class="field full" style="display:flex;gap:8px;flex-direction:row;justify-content:end"><button type="button" class="btn" data-act="acct-cancel">Abbrechen</button><button class="btn primary" type="submit">Passwort ändern</button></div>
+        </form>`
+      : m === "delete" ? `<form id="formDel" class="confirm" style="margin-top:12px;display:grid;gap:10px">
+          <span><strong>Konto und alle Verträge endgültig löschen?</strong> Das lässt sich nicht rückgängig machen. Erstellen Sie vorher eine Sicherungsdatei, wenn Sie die Daten behalten möchten.</span>
+          <div class="field"><label for="del_pw">Zur Bestätigung Ihr Passwort</label><input id="del_pw" type="password" autocomplete="current-password" required></div>
+          <span style="display:flex;gap:6px;justify-content:end"><button type="button" class="btn small" data-act="acct-cancel">Abbrechen</button><button class="btn small danger" type="submit">Endgültig löschen</button></span>
+        </form>`
+      : `<div class="acct-row">
+          <button type="button" class="btn" data-act="acct-pw">Passwort ändern</button>
+          <button type="button" class="btn" data-act="logout">Abmelden</button>
+          <button type="button" class="btn danger" data-act="acct-delete">Konto löschen</button>
+        </div>`}
+    </section>`;
   }
   function fillProfileForm() {
     const p = state.profile || {};
@@ -930,24 +1050,29 @@ Mit freundlichen Grüßen
     else if (act === "export") {
       const data = { app: "vertragsordner", version: 1, exportedAt: new Date().toISOString(), contracts: state.contracts, templates: state.templates, profile: state.profile, catOrder: state.catOrder };
       const ok = await saveFile(`Vertragsordner-Sicherung_${toISO(today())}.json`, JSON.stringify(data, null, 2), "application/json");
-      if (ok) { state.lastBackup = new Date().toISOString(); try { persist(); } catch {} render(); toast("Sicherung erstellt"); }
+      if (ok) { state.lastBackup = new Date().toISOString(); try { localStorage.setItem(BACKUP_KEY, state.lastBackup); } catch {} render(); toast("Sicherung erstellt"); }
     }
     else if (act === "import-cancel") { state.pendingImport = null; render(); }
     else if (act === "import-merge" || act === "import-replace") {
       const p = state.pendingImport; if (!p) return;
-      const backup = { contracts: state.contracts, templates: state.templates, profile: state.profile, catOrder: state.catOrder };
-      if (act === "import-replace") {
-        state.contracts = p.contracts; state.templates = p.templates; state.profile = p.profile; state.catOrder = p.catOrder;
-      } else {
-        for (const c of p.contracts) upsert(state.contracts, c.id, c);
-        for (const t of p.templates) upsert(state.templates, t.id, t);
-        if (!state.profile || !state.profile.name) state.profile = p.profile;
-        if (!state.catOrder.length) state.catOrder = p.catOrder;
-      }
       state.pendingImport = null;
-      try { persist(); toast(`${p.contracts.length} Verträge importiert`); location.hash = "uebersicht"; render(); }
-      catch (err) { Object.assign(state, backup); toast(failMsg(err)); render(); }
+      await doImport(p, act === "import-replace");
     }
+    else if (act === "migrate" && state.oldLocal) {
+      const o = state.oldLocal;
+      state.oldLocal = null;
+      try { localStorage.setItem(OLD_KEY + ".uebernommen", localStorage.getItem(OLD_KEY) || ""); localStorage.removeItem(OLD_KEY); } catch {}
+      await doImport({ contracts: o.contracts, templates: Array.isArray(o.templates) ? o.templates : [], profile: o.profile || {}, catOrder: Array.isArray(o.catOrder) ? o.catOrder.map(String) : [] }, false);
+    }
+    else if (act === "migrate-skip") {
+      state.oldLocal = null;
+      try { localStorage.setItem(OLD_KEY + ".verworfen", localStorage.getItem(OLD_KEY) || ""); localStorage.removeItem(OLD_KEY); } catch {}
+      render();
+    }
+    else if (act === "acct-pw") { state.acctMode = "pw"; render(); }
+    else if (act === "acct-delete") { state.acctMode = "delete"; render(); }
+    else if (act === "acct-cancel") { state.acctMode = null; render(); }
+    else if (act === "logout") { await logout(); }
     else if (act === "reset-order") { try { await store.saveLayout({ catOrder: [] }); toast("Standard-Reihenfolge wiederhergestellt"); } catch (err) { toast(failMsg(err)); } }
     else if (act === "goto-cat") { state.cat = b.dataset.cat; location.hash = "vertraege"; }
     else if (act === "clear-examples") {
@@ -985,6 +1110,8 @@ Mit freundlichen Grüßen
     if (e.target.id === "showEnded") { state.showEnded = e.target.checked; render(); }
   });
   document.addEventListener("submit", async (e) => {
+    if (e.target.id === "formPw") { e.preventDefault(); await changePassword(); return; }
+    if (e.target.id === "formDel") { e.preventDefault(); await deleteAccount(); return; }
     if (e.target.id !== "formProfile") return;
     e.preventDefault();
     const data = Object.fromEntries([...new FormData(e.target)].map(([k, v]) => [k, String(v).trim()]));
@@ -1038,13 +1165,267 @@ Mit freundlichen Grüßen
   function route() { const h = location.hash.slice(1); state.view = VIEWS.includes(h) ? h : "uebersicht"; render(); }
   window.addEventListener("hashchange", route);
 
+  async function doImport(p, replace) {
+    try {
+      if (replace) {
+        state.contracts = p.contracts; state.templates = p.templates; state.profile = p.profile; state.catOrder = p.catOrder;
+        await replaceAll(p);
+      } else {
+        for (const c of p.contracts) { const { id, ...d } = c; upsert(state.contracts, id, d); await putItem("contract", id, d); }
+        for (const t of p.templates) { const { id, ...d } = t; upsert(state.templates, id, d); await putItem("template", id, d); }
+        if ((!state.profile || !state.profile.name) && p.profile && Object.keys(p.profile).length) { state.profile = p.profile; await putItem("profile", "me", p.profile); }
+        if (!state.catOrder.length && p.catOrder.length) { state.catOrder = p.catOrder; await putItem("layout", "order", { catOrder: p.catOrder }); }
+      }
+      toast(`${p.contracts.length} Verträge importiert`); location.hash = "uebersicht"; render();
+    } catch (err) { writeFailed(err); }
+  }
+
+  // ---------- Anmeldung & Entsperren ----------
+  const authEl = $("#auth"), appEl = $("#app");
+  const AUTH_ERR = {
+    "auth/invalid-credential": "E-Mail-Adresse oder Passwort ist falsch.",
+    "auth/wrong-password": "E-Mail-Adresse oder Passwort ist falsch.",
+    "auth/user-not-found": "E-Mail-Adresse oder Passwort ist falsch.",
+    "auth/invalid-email": "Diese E-Mail-Adresse ist ungültig.",
+    "auth/email-already-in-use": "Für diese E-Mail-Adresse gibt es schon ein Konto. Bitte anmelden.",
+    "auth/weak-password": "Das Passwort ist zu schwach.",
+    "auth/too-many-requests": "Zu viele Versuche. Bitte warten Sie einige Minuten.",
+    "auth/network-request-failed": "Keine Internetverbindung.",
+    "auth/requires-recent-login": "Bitte melden Sie sich erneut an und versuchen Sie es dann noch einmal."
+  };
+  const authMsg = (e) => (e && AUTH_ERR[e.code]) || "Das hat nicht geklappt. Bitte erneut versuchen.";
+  const brandHtml = `<div class="brand"><div class="brand-mark" aria-hidden="true"></div><div><h1>Vertragsordner</h1><p>Verträge, Kosten, Kündigungsfristen</p></div></div>`;
+
+  function showApp() { authEl.hidden = true; appEl.hidden = false; }
+  function showAuth(mode, opts = {}) {
+    appEl.hidden = true; authEl.hidden = false;
+    const err = opts.error ? `<div class="err" role="alert">${esc(opts.error)}</div>` : "";
+    const info = opts.info ? `<div class="info">${esc(opts.info)}</div>` : "";
+    let h = "";
+    if (mode === "login") h = `
+      <h2>Anmelden</h2>${err}${info}
+      <form id="fLogin" style="display:grid;gap:12px">
+        <div class="field"><label for="a_email">E-Mail-Adresse</label><input id="a_email" type="email" autocomplete="username" required value="${esc(opts.email || "")}"></div>
+        <div class="field"><label for="a_pw">Passwort</label><input id="a_pw" type="password" autocomplete="current-password" required></div>
+        <button class="btn primary" type="submit">Anmelden</button>
+      </form>
+      <div class="auth-links"><button class="linkbtn" data-auth="register">Neues Konto erstellen</button><button class="linkbtn" data-auth="forgot">Passwort vergessen?</button></div>`;
+    else if (mode === "register") h = `
+      <h2>Konto erstellen</h2>${err}
+      <p>Ihre Verträge werden mit Ihrem Passwort verschlüsselt und auf allen Ihren Geräten abgeglichen. Wählen Sie ein Passwort mit mindestens 10 Zeichen.</p>
+      <form id="fRegister" style="display:grid;gap:12px">
+        <div class="field"><label for="r_email">E-Mail-Adresse</label><input id="r_email" type="email" autocomplete="username" required value="${esc(opts.email || "")}"></div>
+        <div class="field"><label for="r_pw">Passwort</label><input id="r_pw" type="password" autocomplete="new-password" minlength="10" required></div>
+        <div class="field"><label for="r_pw2">Passwort wiederholen</label><input id="r_pw2" type="password" autocomplete="new-password" minlength="10" required></div>
+        <button class="btn primary" type="submit">Konto erstellen</button>
+      </form>
+      <div class="auth-links"><button class="linkbtn" data-auth="login">Ich habe schon ein Konto</button></div>`;
+    else if (mode === "forgot") h = `
+      <h2>Passwort vergessen</h2>${err}${info}
+      <p>Sie bekommen eine E-Mail zum Zurücksetzen. Danach brauchen Sie einmalig Ihren <strong>Wiederherstellungscode</strong>, um Ihre verschlüsselten Verträge wieder zu öffnen.</p>
+      <form id="fForgot" style="display:grid;gap:12px">
+        <div class="field"><label for="f_email">E-Mail-Adresse</label><input id="f_email" type="email" autocomplete="username" required value="${esc(opts.email || "")}"></div>
+        <button class="btn primary" type="submit">E-Mail senden</button>
+      </form>
+      <div class="auth-links"><button class="linkbtn" data-auth="login">Zurück zur Anmeldung</button></div>`;
+    else if (mode === "unlock") h = `
+      <h2>Entsperren</h2>${err}
+      <p>Angemeldet als <strong>${esc(user && user.email)}</strong>. Geben Sie Ihr Passwort ein, um Ihre Verträge auf diesem Gerät zu entschlüsseln.</p>
+      <form id="fUnlock" style="display:grid;gap:12px">
+        <input type="email" autocomplete="username" value="${esc(user && user.email)}" hidden>
+        <div class="field"><label for="u_pw">Passwort</label><input id="u_pw" type="password" autocomplete="current-password" required></div>
+        <button class="btn primary" type="submit">Entsperren</button>
+      </form>
+      <div class="auth-links"><button class="linkbtn" data-auth="logout">Abmelden</button></div>`;
+    else if (mode === "recover") h = `
+      <h2>Wiederherstellungscode eingeben</h2>${err}
+      <p>Ihr Passwort wurde geändert oder zurückgesetzt. Ihre Verträge sind noch mit dem alten Schlüssel gesperrt. Geben Sie Ihren Wiederherstellungscode ein, den Sie beim Erstellen des Kontos erhalten haben.</p>
+      <form id="fRecover" style="display:grid;gap:12px">
+        <input type="email" autocomplete="username" value="${esc(user && user.email)}" hidden>
+        <div class="field"><label for="rc_code">Wiederherstellungscode</label><input id="rc_code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" required class="mono"></div>
+        ${pendingPw ? "" : `<div class="field"><label for="rc_pw">Ihr aktuelles Passwort</label><input id="rc_pw" type="password" autocomplete="current-password" required></div>`}
+        <button class="btn primary" type="submit">Verträge entsperren</button>
+      </form>
+      <div class="auth-links"><button class="linkbtn" data-auth="logout">Abmelden</button></div>`;
+    else if (mode === "showcode") h = `
+      <h2>Ihr Wiederherstellungscode</h2>
+      <p>Bewahren Sie diesen Code sicher auf, zum Beispiel ausgedruckt, in Ihrem Passwort-Manager oder als Datei in iCloud Drive. Sie brauchen ihn, wenn Sie Ihr Passwort vergessen. <strong>Ohne Passwort und ohne diesen Code sind Ihre Verträge unwiderruflich verloren</strong>, denn niemand sonst kann sie entschlüsseln.</p>
+      <div class="code" id="theCode">${esc(opts.code)}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-auth="copycode" style="flex:1">Code kopieren</button><button class="btn" data-auth="savecode" style="flex:1">Als Datei sichern</button></div>
+      <label class="check"><input type="checkbox" id="codeOk"> Ich habe den Wiederherstellungscode sicher aufbewahrt.</label>
+      <button class="btn primary" data-auth="codedone" id="codeDone" disabled>Weiter zur App</button>`;
+    else if (mode === "busy") h = `<h2>${esc(opts.title || "Einen Moment …")}</h2><p>${esc(opts.text || "")}</p>`;
+    authEl.innerHTML = `<div class="auth-card">${brandHtml}${h}</div>`;
+    authEl.dataset.code = opts.code || "";
+    const first = authEl.querySelector("input:not([hidden]):not([type=checkbox])"); if (first && mode !== "showcode") first.focus();
+  }
+
+  async function setupKeys(pw) {
+    const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
+    const code = makeCode();
+    const pwBox = await wrapWith(key, pw, PW_ITER), rcBox = await wrapWith(key, normCode(code), RC_ITER);
+    await keysDoc().set({ v: 1, pw: pwBox, rc: rcBox, created: firebase.firestore.FieldValue.serverTimestamp() });
+    dataKey = await lockedCopy(key);
+    await keyPut(user.uid, dataKey);
+    showAuth("showcode", { code });
+  }
+  async function unlockWith(pw) {
+    showAuth("busy", { title: "Entschlüsseln …", text: "Ihre Verträge werden auf diesem Gerät entschlüsselt." });
+    let snap;
+    try { snap = await keysDoc().get(); }
+    catch (e) { console.error(e); showAuth("unlock", { error: "Keine Verbindung zur Cloud. Bitte prüfen Sie Ihre Internetverbindung." }); return; }
+    if (!snap.exists) { await setupKeys(pw); return; }
+    try {
+      dataKey = await unwrapWith(snap.data().pw, pw, false);
+      await keyPut(user.uid, dataKey);
+      pendingPw = null; unlocked();
+    } catch { pendingPw = pw; showAuth("recover"); }
+  }
+  async function reauth(pw) {
+    const cred = firebase.auth.EmailAuthProvider.credential(user.email, pw);
+    await user.reauthenticateWithCredential(cred);
+  }
+  function unlocked() {
+    showApp();
+    state.oldLocal = readOldLocal();
+    state.loaded = false; render();
+    if (unsubItems) unsubItems();
+    const timer = setTimeout(() => { if (!state.loaded) { state.loaded = true; setNotice("Die Cloud ist gerade nicht erreichbar. Änderungen werden gespeichert und später abgeglichen."); render(); } }, 10000);
+    unsubItems = itemsCol().onSnapshot(async (snap) => {
+      const seq = ++snapSeq;
+      const out = { contracts: [], templates: [], profile: {}, catOrder: [] }, ids = new Map(); let bad = 0;
+      await Promise.all(snap.docs.map(async (d) => {
+        try {
+          const o = await openItem(d.data());
+          ids.set(itemKey(o.kind, o.id), d.id);
+          if (o.kind === "contract") out.contracts.push({ ...o.data, id: o.id });
+          else if (o.kind === "template") out.templates.push({ ...o.data, id: o.id });
+          else if (o.kind === "profile") out.profile = o.data || {};
+          else if (o.kind === "layout") out.catOrder = (o.data && Array.isArray(o.data.catOrder)) ? o.data.catOrder.map(String) : [];
+        } catch { bad++; }
+      }));
+      if (seq !== snapSeq) return;
+      clearTimeout(timer);
+      docIds.clear(); ids.forEach((v, k) => docIds.set(k, v));
+      Object.assign(state, out); state.loaded = true;
+      setNotice(bad ? `${bad} Einträge konnten nicht entschlüsselt werden.` : "");
+      render();
+    }, (err) => { console.error(err); clearTimeout(timer); state.loaded = true; setNotice("Die Verbindung zur Cloud wurde unterbrochen. Bitte die App neu öffnen."); render(); });
+  }
+  async function logout() {
+    try { if (unsubItems) unsubItems(); } catch {}
+    await keyClear();
+    try { await fbAuth.signOut(); } catch {}
+    try { await fs.terminate(); await fs.clearPersistence(); } catch {}
+    location.hash = ""; location.reload();
+  }
+  async function changePassword() {
+    const o = $("#pw_old").value, n = $("#pw_new").value, n2 = $("#pw_new2").value;
+    if (n !== n2) { toast("Die neuen Passwörter stimmen nicht überein."); return; }
+    if (n.length < 10) { toast("Das neue Passwort braucht mindestens 10 Zeichen."); return; }
+    try {
+      await reauth(o);
+      const box = (await keysDoc().get()).data();
+      const key = await unwrapWith(box.pw, o, true);
+      const newBox = await wrapWith(key, n, PW_ITER);
+      await user.updatePassword(n);
+      await keysDoc().update({ pw: newBox });
+      state.acctMode = null; render(); toast("Passwort geändert");
+    } catch (e) { console.error(e); toast(e && e.code ? authMsg(e) : "Das aktuelle Passwort passt nicht."); }
+  }
+  async function deleteAccount() {
+    const pw = $("#del_pw").value;
+    try {
+      await reauth(pw);
+      if (unsubItems) unsubItems();
+      const all = await itemsCol().get();
+      for (let i = 0; i < all.docs.length; i += 400) { const b = fs.batch(); all.docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); }
+      await keysDoc().delete();
+      await user.delete();
+      await keyClear();
+      try { await fs.terminate(); await fs.clearPersistence(); } catch {}
+      location.hash = ""; location.reload();
+    } catch (e) { console.error(e); toast(authMsg(e)); }
+  }
+
+  authEl.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-auth]"); if (!b) return;
+    const a = b.dataset.auth;
+    if (a === "login" || a === "register" || a === "forgot") showAuth(a);
+    else if (a === "logout") await logout();
+    else if (a === "copycode") {
+      const code = authEl.dataset.code;
+      try { await navigator.clipboard.writeText(code); toast("Code kopiert"); }
+      catch { const r = document.createRange(); r.selectNodeContents($("#theCode")); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); toast("Code markiert – bitte kopieren"); }
+    }
+    else if (a === "savecode") {
+      await saveFile("Vertragsordner-Wiederherstellungscode.txt", `Vertragsordner – Wiederherstellungscode\nKonto: ${user ? user.email : ""}\nErstellt: ${fmtDate(today())}\n\n${authEl.dataset.code}\n\nDiesen Code brauchen Sie, wenn Sie Ihr Passwort vergessen haben. Sicher aufbewahren und niemandem geben.\n`, "text/plain");
+    }
+    else if (a === "codedone") { authEl.dataset.code = ""; unlocked(); }
+  });
+  authEl.addEventListener("change", (e) => { if (e.target.id === "codeOk") $("#codeDone").disabled = !e.target.checked; });
+  authEl.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.target.id;
+    const btn = e.target.querySelector("button[type=submit]"); if (btn) btn.disabled = true;
+    try {
+      if (f === "fLogin") {
+        const email = $("#a_email").value.trim(), pw = $("#a_pw").value;
+        pendingPw = pw;
+        try { await fbAuth.signInWithEmailAndPassword(email, pw); }
+        catch (err) { pendingPw = null; showAuth("login", { error: authMsg(err), email }); }
+      } else if (f === "fRegister") {
+        const email = $("#r_email").value.trim(), pw = $("#r_pw").value, pw2 = $("#r_pw2").value;
+        if (pw !== pw2) { showAuth("register", { error: "Die Passwörter stimmen nicht überein.", email }); return; }
+        if (pw.length < 10) { showAuth("register", { error: "Bitte mindestens 10 Zeichen verwenden.", email }); return; }
+        pendingPw = pw;
+        try { await fbAuth.createUserWithEmailAndPassword(email, pw); }
+        catch (err) { pendingPw = null; showAuth("register", { error: authMsg(err), email }); }
+      } else if (f === "fForgot") {
+        const email = $("#f_email").value.trim();
+        try { await fbAuth.sendPasswordResetEmail(email); showAuth("login", { info: "Falls es ein Konto mit dieser Adresse gibt, ist eine E-Mail unterwegs. Prüfen Sie auch den Spam-Ordner.", email }); }
+        catch (err) { showAuth("forgot", { error: authMsg(err), email }); }
+      } else if (f === "fUnlock") {
+        const pw = $("#u_pw").value;
+        try { await reauth(pw); } catch (err) { showAuth("unlock", { error: authMsg(err) }); return; }
+        await unlockWith(pw);
+      } else if (f === "fRecover") {
+        const code = normCode($("#rc_code").value);
+        let pw = pendingPw;
+        if (!pw) { pw = $("#rc_pw").value; try { await reauth(pw); } catch (err) { showAuth("recover", { error: authMsg(err) }); return; } }
+        showAuth("busy", { title: "Entsperren …" });
+        try {
+          const box = (await keysDoc().get()).data();
+          const key = await unwrapWith(box.rc, code, true);
+          await keysDoc().update({ pw: await wrapWith(key, pw, PW_ITER) });
+          dataKey = await lockedCopy(key); await keyPut(user.uid, dataKey);
+          pendingPw = null; toast("Entsperrt. Ihr neues Passwort gilt jetzt auch für die Verschlüsselung."); unlocked();
+        } catch (err) { console.error(err); showAuth("recover", { error: "Der Wiederherstellungscode ist nicht richtig." }); }
+      }
+    } finally { if (btn && document.contains(btn)) btn.disabled = false; }
+  });
+
   // ---------- Start ----------
   function start() {
-    loadLocal();
-    state.loaded = true;
     route();
-    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch {}
     if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+    if (!window.firebase || !window.crypto || !crypto.subtle) {
+      showAuth("busy", { title: "Keine Verbindung", text: "Die App konnte nicht geladen werden. Bitte prüfen Sie Ihre Internetverbindung und öffnen Sie die App erneut." });
+      return;
+    }
+    firebase.initializeApp(FIREBASE_CONFIG);
+    fbAuth = firebase.auth();
+    fs = firebase.firestore();
+    try { fs.settings({ experimentalAutoDetectLongPolling: true, merge: true }); } catch {}
+    fs.enablePersistence({ synchronizeTabs: true }).catch(() => {});
+    showAuth("busy", { title: "Wird geladen …" });
+    fbAuth.onAuthStateChanged(async (u) => {
+      user = u;
+      if (!u) { dataKey = null; if (unsubItems) { unsubItems(); unsubItems = null; } showAuth("login"); return; }
+      const k = await keyGet(u.uid);
+      if (k) { dataKey = k; pendingPw = null; unlocked(); return; }
+      if (pendingPw) await unlockWith(pendingPw); else showAuth("unlock");
+    });
   }
   start();
 })();
