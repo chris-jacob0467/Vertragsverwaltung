@@ -207,6 +207,17 @@ dialog::backdrop { background: rgba(15,20,28,.5); }
 .field { display: grid; gap: 4px; min-width: 0; }
 .field.full { grid-column: 1 / -1; }
 .field label { font-size: .8rem; font-weight: 600; color: var(--muted); letter-spacing: .02em; }
+.label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
+.scanbtn { flex: none; display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 6px; padding: 3px 8px; font-size: .75rem; font-weight: 600; cursor: pointer; }
+.scanbtn:hover { background: var(--surface-2); }
+.scanbtn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; }
+.pick-list { display: grid; gap: 6px; max-height: 50vh; overflow: auto; padding: 2px; }
+.pick-line { text-align: left; border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 9px 12px; cursor: pointer; font-size: .9rem; overflow-wrap: anywhere; display: flex; gap: 10px; align-items: baseline; justify-content: space-between; }
+.pick-line:hover { background: var(--surface-2); }
+.pick-line[aria-pressed="true"] { background: var(--warn-bg); border-color: var(--accent); }
+.pick-line .hint { font-family: var(--font-mono); font-size: .78rem; color: var(--ok); white-space: nowrap; }
+.pick-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pick-head input { flex: 1 1 160px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); min-width: 0; }
 .field input, .field select, .field textarea { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); width: 100%; min-width: 0; }
 .field textarea { resize: vertical; min-height: 80px; }
 .field .help { font-size: .76rem; color: var(--muted); }
@@ -341,6 +352,22 @@ legend { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-
       <button type="submit" class="btn primary" id="btnSaveContract">Speichern</button>
     </div>
   </form>
+</dialog>
+
+<!-- Text aus Foto für ein Feld wählen -->
+<dialog id="dlgPick" aria-labelledby="pickTitle">
+  <div class="dlg-head"><h2 id="pickTitle">Text wählen</h2><button type="button" class="btn small" data-close>Schließen</button></div>
+  <div class="dlg-body">
+    <div class="pick-head">
+      <input type="search" id="pickFilter" placeholder="Suchen …" aria-label="Zeilen durchsuchen">
+      <label class="btn small" for="fieldScanFile">Neues Foto / PDF</label>
+      <input type="file" id="fieldScanFile" class="vh" accept="image/*,application/pdf" multiple>
+    </div>
+    <div id="pickStatus" class="info" role="status" hidden></div>
+    <p class="sub" id="pickHelp"></p>
+    <div class="pick-list" id="pickList"></div>
+  </div>
+  <div class="dlg-foot" id="pickFoot" hidden><button type="button" class="btn primary" id="pickApply">Übernehmen</button></div>
 </dialog>
 
 <!-- Vorlage bearbeiten -->
@@ -909,7 +936,7 @@ Mit freundlichen Grüßen
     $("#f_interval").value = String(d.interval || 1); $("#f_renew").value = String(d.renew ?? 1);
     $("#f_noticeUnit").value = d.noticeUnit || "m"; $("#f_status").value = d.status || "aktiv";
     $("#btnDelete").hidden = !c; $("#delConfirm").hidden = true;
-    scanStatus(""); $("#scanText").hidden = true; formC.querySelectorAll(".prefilled").forEach(el => el.classList.remove("prefilled"));
+    lastOcrText = ""; scanStatus(""); $("#scanText").hidden = true; formC.querySelectorAll(".prefilled").forEach(el => el.classList.remove("prefilled"));
     toggleCancelled();
     $("#btnSaveContract").disabled = !canWrite;
     dlgC.showModal();
@@ -955,10 +982,10 @@ Mit freundlichen Grüßen
   function scanStatus(t) { const el = $("#scanStatus"); el.hidden = !t; el.textContent = t || ""; }
   async function getOcr() {
     if (ocrWorker) return ocrWorker;
-    scanStatus("Texterkennung wird geladen … (nur beim ersten Mal, einige MB)");
+    statusSink("Texterkennung wird geladen … (nur beim ersten Mal, einige MB)");
     await loadScript(TESS_URL);
     ocrWorker = await Tesseract.createWorker("deu", 1, {
-      logger: (m) => { if (m.status === "recognizing text") scanStatus(`Text wird erkannt … ${Math.round((m.progress || 0) * 100)} %`); }
+      logger: (m) => { if (m.status === "recognizing text") statusSink(`Text wird erkannt … ${Math.round((m.progress || 0) * 100)} %`); }
     });
     return ocrWorker;
   }
@@ -987,10 +1014,18 @@ Mit freundlichen Grüßen
         const y = it.transform[5], x = it.transform[4];
         let row = rows.find(r => Math.abs(r.y - y) < 3);
         if (!row) { row = { y, items: [] }; rows.push(row); }
-        row.items.push({ x, s: it.str });
+        row.items.push({ x, w: it.width || 0, h: Math.abs(it.transform[3]) || 10, s: it.str });
       }
       rows.sort((a, b) => b.y - a.y);
-      const pageText = rows.map(r => r.items.sort((a, b) => a.x - b.x).map(i => i.s).join(" ")).join("\n");
+      const pageText = rows.map(r => {
+        const its = r.items.sort((a, b) => a.x - b.x); const parts = [[its[0].s]];
+        for (let i = 1; i < its.length; i++) {
+          const gap = its[i].x - (its[i - 1].x + its[i - 1].w);
+          if (gap > its[i].h * 2.5) parts.push([]);
+          parts[parts.length - 1].push(its[i].s);
+        }
+        return parts.map(p => p.join(" ").replace(/\s+/g, " ").trim()).filter(Boolean).join("\n");
+      }).join("\n");
       if (pageText.replace(/\s/g, "").length > 60) text += pageText + "\n";
       else {
         const vp = page.getViewport({ scale: 2 });
@@ -1133,23 +1168,48 @@ Mit freundlichen Grüßen
     if (!found.length) scanStatus("Leider wurden keine Angaben erkannt. Tipp: Foto gerade von oben, hell und ohne Schatten aufnehmen, oder die Angaben von Hand eintragen.");
     else scanStatus(`Erkannt: ${found.join(", ")}. ${missing.length ? "Nicht gefunden: " + missing.join(", ") + ". " : ""}Die gelb markierten Felder bitte prüfen, dann speichern.`);
   }
-  async function runScan(files) {
-    let text = "";
-    try {
-      for (const f of files) {
-        if (f.type === "application/pdf" || /\.pdf$/i.test(f.name)) {
-          scanStatus("PDF wird gelesen …");
-          const res = await readPdf(f);
-          text += res.text;
-          for (const c of res.canvases) { const w = await getOcr(); text += (await w.recognize(c)).data.text + "\n"; }
-        } else {
-          scanStatus("Foto wird vorbereitet …");
-          const c = await imageToCanvas(f);
-          const w = await getOcr();
-          text += (await w.recognize(c)).data.text + "\n";
-        }
+  let statusSink = (t) => scanStatus(t);
+  // Erkannten Text zeilenweise aufbauen; weit auseinanderliegende Wörter (Spalten) als eigene Zeilen
+  function ocrText(data) {
+    const out = [];
+    for (const line of (data.lines || [])) {
+      const words = (line.words || []).filter(w => w.text && w.text.trim());
+      if (!words.length) continue;
+      const h = Math.max(8, (line.bbox.y1 - line.bbox.y0));
+      let cur = [words[0].text];
+      for (let i = 1; i < words.length; i++) {
+        const gap = words[i].bbox.x0 - words[i - 1].bbox.x1;
+        if (gap > h * 2.2) { out.push(cur.join(" ")); cur = []; }
+        cur.push(words[i].text);
       }
-    } catch (e) {
+      out.push(cur.join(" "));
+    }
+    return out.length ? out.join("\n") + "\n" : (data.text || "") + "\n";
+  }
+  async function ocrFiles(files) {
+    let text = "";
+    for (const f of files) {
+      if (f.type === "application/pdf" || /\.pdf$/i.test(f.name)) {
+        statusSink("PDF wird gelesen …");
+        const res = await readPdf(f);
+        text += res.text;
+        for (const c of res.canvases) { const w = await getOcr(); text += ocrText((await w.recognize(c)).data); }
+      } else {
+        statusSink("Foto wird vorbereitet …");
+        const c = await imageToCanvas(f);
+        const w = await getOcr();
+        text += ocrText((await w.recognize(c)).data);
+      }
+    }
+    lastOcrText = text;
+    return text;
+  }
+  let lastOcrText = "";
+  async function runScan(files) {
+    statusSink = scanStatus;
+    let text;
+    try { text = await ocrFiles(files); }
+    catch (e) {
       console.error(e);
       scanStatus("Die Texterkennung konnte nicht geladen werden oder die Datei ist nicht lesbar. Bitte Internetverbindung prüfen und erneut versuchen.");
       return;
@@ -1161,6 +1221,96 @@ Mit freundlichen Grüßen
     if (files.length) runScan(files);
   });
   window.__parsePolicy = parsePolicy;
+
+  // ---------- Einzelne Felder aus Foto übernehmen ----------
+  const PICK_FIELDS = {
+    f_name: { label: "Bezeichnung", kind: "text" },
+    f_provider: { label: "Anbieter", kind: "text" },
+    f_contractNo: { label: "Vertragsnummer", kind: "id" },
+    f_customerNo: { label: "Kundennummer", kind: "id" },
+    f_cost: { label: "Betrag", kind: "amount" },
+    f_start: { label: "Vertragsbeginn", kind: "date" },
+    f_providerAddress: { label: "Anschrift des Anbieters", kind: "multi" },
+    f_providerEmail: { label: "E-Mail für Kündigungen", kind: "email" },
+    f_notes: { label: "Notizen", kind: "multi" }
+  };
+  const CAM_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>';
+  for (const [id, cfg] of Object.entries(PICK_FIELDS)) {
+    const lab = document.querySelector(`label[for="${id}"]`); if (!lab) continue;
+    const row = document.createElement("div"); row.className = "label-row";
+    lab.replaceWith(row); row.appendChild(lab);
+    const btn = document.createElement("button");
+    btn.type = "button"; btn.className = "scanbtn"; btn.dataset.pick = id;
+    btn.setAttribute("aria-label", `${cfg.label} aus Foto übernehmen`);
+    btn.innerHTML = CAM_SVG + "<span>Scan</span>";
+    row.appendChild(btn);
+  }
+  const dlgP = $("#dlgPick");
+  let pickTarget = null, pickSel = [];
+  function extractFor(kind, line) {
+    if (kind === "amount") { const m = line.match(AMOUNT); return m ? String(Number(m[1].replace(/[.\s]/g, "") + "." + m[2])) : ""; }
+    if (kind === "date") return parseDate(line.match(DATE));
+    if (kind === "email") { const m = line.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/); return m ? m[0] : ""; }
+    if (kind === "id") {
+      const after = line.includes(":") ? line.slice(line.lastIndexOf(":") + 1).trim() : "";
+      if (after && /\d/.test(after)) return after.slice(0, 40);
+      const toks = line.split(/\s+/).filter(t => /\d/.test(t) && t.replace(/\D/g, "").length >= 3);
+      return toks.length ? toks.sort((a, b) => b.length - a.length)[0].replace(/[,;]$/, "") : "";
+    }
+    return line.trim();
+  }
+  const pickStatus = (t) => { const el = $("#pickStatus"); el.hidden = !t; el.textContent = t || ""; };
+  function renderPick() {
+    const cfg = PICK_FIELDS[pickTarget]; const multi = cfg.kind === "multi";
+    const q = $("#pickFilter").value.trim().toLowerCase();
+    const lines = [...new Set(lastOcrText.split("\n").map(l => l.replace(/\s+/g, " ").trim()).filter(l => l.length > 1))];
+    const shown = lines.filter(l => !q || l.toLowerCase().includes(q))
+      .map(l => ({ l, v: multi ? l : extractFor(cfg.kind, l) }))
+      .filter(x => x.v);
+    $("#pickHelp").textContent = !lastOcrText ? "" : multi
+      ? "Tippen Sie die passenden Zeilen in der richtigen Reihenfolge an, dann auf „Übernehmen“."
+      : "Tippen Sie die Zeile an, in der die Angabe steht. Rechts sehen Sie, was übernommen wird.";
+    $("#pickFoot").hidden = !multi || !lastOcrText;
+    const list = $("#pickList"); list.innerHTML = "";
+    if (lastOcrText && !shown.length) list.innerHTML = `<p class="sub">${cfg.kind === "text" || multi ? "Keine Zeilen gefunden." : "Keine passende Zeile gefunden (z. B. kein Betrag oder Datum)."} Versuchen Sie ein neues Foto.</p>`;
+    for (const { l, v } of shown) {
+      const b = document.createElement("button"); b.type = "button"; b.className = "pick-line";
+      const t = document.createElement("span"); t.textContent = l; b.appendChild(t);
+      if (!multi && v !== l) { const h = document.createElement("span"); h.className = "hint"; h.textContent = "→ " + (cfg.kind === "date" ? fmtDate(parseISO(v)) : cfg.kind === "amount" ? eur.format(Number(v)) : v); b.appendChild(h); }
+      if (multi) b.setAttribute("aria-pressed", String(pickSel.includes(l)));
+      b.addEventListener("click", () => {
+        if (multi) { pickSel = pickSel.includes(l) ? pickSel.filter(x => x !== l) : [...pickSel, l]; renderPick(); return; }
+        fillField(v);
+      });
+      list.appendChild(b);
+    }
+  }
+  function fillField(v) {
+    const el = $("#" + pickTarget); if (!el) return;
+    if (pickTarget === "f_notes" && el.value) el.value = el.value + "\n" + v; else el.value = v;
+    el.classList.add("prefilled"); dlgP.close(); el.focus();
+    toast(`${PICK_FIELDS[pickTarget].label} übernommen`);
+  }
+  function openPick(id) {
+    pickTarget = id; pickSel = []; $("#pickFilter").value = ""; pickStatus("");
+    $("#pickTitle").textContent = PICK_FIELDS[id].label + " aus Foto";
+    renderPick();
+    dlgP.showModal();
+    if (!lastOcrText) { pickStatus("Fotografieren Sie die Seite, auf der die Angabe steht, oder wählen Sie ein Foto bzw. PDF."); $("#fieldScanFile").click(); }
+  }
+  $("#formContract").addEventListener("click", (e) => { const b = e.target.closest("[data-pick]"); if (b) { e.preventDefault(); openPick(b.dataset.pick); } });
+  $("#pickFilter").addEventListener("input", renderPick);
+  $("#pickApply").addEventListener("click", () => { if (pickSel.length) fillField(pickSel.join("\n")); else toast("Bitte zuerst Zeilen antippen."); });
+  $("#fieldScanFile").addEventListener("change", async (e) => {
+    const files = [...(e.target.files || [])]; e.target.value = "";
+    if (!files.length) return;
+    statusSink = pickStatus;
+    try { await ocrFiles(files); pickStatus(""); }
+    catch (err) { console.error(err); pickStatus("Die Texterkennung konnte nicht geladen werden oder die Datei ist nicht lesbar."); return; }
+    finally { statusSink = scanStatus; }
+    $("#scanTextPre").textContent = lastOcrText.trim(); $("#scanText").hidden = false;
+    renderPick();
+  });
 
   // ---------- Vorlagen-Dialog ----------
   const dlgT = $("#dlgTemplate"), formT = $("#formTemplate");
