@@ -157,6 +157,9 @@ body.is-dragging { user-select: none; -webkit-user-select: none; cursor: grabbin
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
 .chip { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 4px 12px 4px 8px; font-size: .84rem; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
 .chip[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.cat-pick { margin: 6px 0 0; }
+.cat-pick .chip { padding: 6px 12px 6px 9px; font-size: .9rem; }
+.cat-new { color: var(--ink); font-weight: 600; }
 .chip .count { font-family: var(--font-mono); font-size: .75rem; opacity: .75; }
 
 /* Vertragskarten */
@@ -309,7 +312,9 @@ legend { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-
       <div class="form-grid">
         <div class="field"><label for="f_name">Bezeichnung *</label><input id="f_name" name="name" required placeholder="z. B. Hausratversicherung"></div>
         <div class="field"><label for="f_provider">Anbieter *</label><input id="f_provider" name="provider" required placeholder="z. B. Musterversicherung AG"></div>
-        <div class="field"><label for="f_category">Kategorie</label><input id="f_category" name="category" list="catList" placeholder="Kategorie wählen oder eingeben"><datalist id="catList"></datalist></div>
+        <div class="field full"><label for="f_category">Kategorie</label><input id="f_category" name="category" autocomplete="off" placeholder="Unten antippen oder neue eingeben">
+          <div id="catChips" class="chips cat-pick" role="group" aria-label="Vorhandene Kategorien"></div>
+          <span class="help cat-new" id="catHint" hidden></span></div>
         <div class="field"><label for="f_status">Status</label>
           <select id="f_status" name="status"><option value="aktiv">Aktiv</option><option value="gekuendigt">Gekündigt</option><option value="beendet">Beendet</option></select></div>
       </div>
@@ -993,17 +998,31 @@ Mit freundlichen Grüßen
     state.editing = c ? c.id : null;
     $("#dlgContractTitle").textContent = c ? "Vertrag bearbeiten" : "Neuer Vertrag";
     const d = c || { interval: 1, renew: 1, noticeUnit: "m", noticeVal: 1, status: "aktiv", category: presetCat || state.cat || "" };
-    $("#catList").innerHTML = [...new Set([...CATEGORIES, ...state.contracts.map(x => x.category).filter(Boolean)])].map(k => `<option value="${esc(k)}"></option>`).join("");
     for (const el of formC.elements) if (el.name) el.value = d[el.name] ?? "";
     $("#f_interval").value = String(d.interval || 1); $("#f_renew").value = String(d.renew ?? 1);
     $("#f_noticeUnit").value = d.noticeUnit || "m"; $("#f_status").value = d.status || "aktiv";
     $("#btnDelete").hidden = !c; $("#delConfirm").hidden = true;
     formContractId = c ? c.id : newId(); formPhotos = state.photos.filter(p => p.contractId === formContractId).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))); renderFormPhotos();
     lastOcrText = ""; lastImage = null; scanStatus(""); $("#scanText").hidden = true; formC.querySelectorAll(".prefilled").forEach(el => el.classList.remove("prefilled"));
-    toggleCancelled();
+    toggleCancelled(); renderCatChips();
     $("#btnSaveContract").disabled = !canWrite;
     dlgC.showModal();
   }
+  // Kategorie: vorhandene zum Antippen, neue werden angekündigt
+  const knownCats = () => orderCats([...new Set([...CATEGORIES, ...state.contracts.map(x => x.category).filter(Boolean)])], (a, b) => a.localeCompare(b, "de"));
+  const matchCat = (v) => knownCats().find(k => k.toLowerCase() === v.trim().toLowerCase());
+  function renderCatChips() {
+    const v = $("#f_category").value.trim(), cats = knownCats(), hit = matchCat(v);
+    $("#catChips").innerHTML = cats.map(k => `<button type="button" class="chip" data-catpick="${esc(k)}" aria-pressed="${k === hit}"><span class="dot" style="background:${catColor(k)}"></span>${esc(k)}</button>`).join("");
+    const hint = $("#catHint");
+    hint.hidden = !v || !!hit;
+    hint.textContent = v && !hit ? `＋ Neue Kategorie „${v}“ wird beim Speichern angelegt.` : "";
+  }
+  $("#f_category").addEventListener("input", renderCatChips);
+  $("#catChips").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-catpick]"); if (!b) return;
+    $("#f_category").value = b.dataset.catpick; $("#f_category").classList.remove("prefilled"); renderCatChips();
+  });
   function toggleCancelled() { $("#cancelledField").hidden = $("#f_status").value === "aktiv"; }
   $("#f_status").addEventListener("change", toggleCancelled);
   formC.addEventListener("submit", async (e) => {
@@ -1011,7 +1030,7 @@ Mit freundlichen Grüßen
     const f = Object.fromEntries(new FormData(formC));
     const prev = state.editing ? state.contracts.find(x => x.id === state.editing) : null;
     const data = {
-      name: f.name.trim(), provider: f.provider.trim(), category: (f.category || "").trim() || "Sonstiges",
+      name: f.name.trim(), provider: f.provider.trim(), category: matchCat(f.category || "") || (f.category || "").trim() || "Sonstiges",
       status: f.status, cost: f.cost === "" ? 0 : Number(f.cost), interval: Number(f.interval),
       start: f.start || "", term: f.term === "" ? 0 : Number(f.term), renew: Number(f.renew),
       noticeVal: f.noticeVal === "" ? 0 : Number(f.noticeVal), noticeUnit: f.noticeUnit,
@@ -1344,7 +1363,7 @@ Mit freundlichen Grüßen
     const chk = (label, ok) => (ok ? found : missing).push(label);
     chk("Art", set("#f_name", r.name));
     chk("Anbieter", set("#f_provider", r.provider));
-    if (r.category) set("#f_category", r.category);
+    if (r.category) { set("#f_category", r.category); renderCatChips(); }
     chk("Vertragsnummer", set("#f_contractNo", r.contractNo));
     if (r.customerNo) set("#f_customerNo", r.customerNo);
     chk("Beitrag", set("#f_cost", r.cost));
