@@ -33,7 +33,7 @@
   --warn-bg: #fcf0db;
   --crit-bg: #fbe4e2;
   --shadow: 0 1px 2px rgba(23,32,46,.06), 0 4px 14px rgba(23,32,46,.05);
-  --c1:#3d6fb6; --c2:#d08a1c; --c3:#2f8f83; --c4:#a24f9c; --c5:#c4493f; --c6:#5a7d2a; --c7:#6a5fc4; --c8:#8a6a4a; --c9:#6b7686;
+  --c1:#3d6fb6; --c2:#d08a1c; --c3:#2f8f83; --c4:#a24f9c; --c5:#c4493f; --c6:#5a7d2a; --c7:#6a5fc4; --c8:#8a6a4a; --c9:#6b7686; --c10:#1f7a9e;
   --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
   --font-body: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
@@ -43,14 +43,14 @@
   --ink: #9fc0ef; --accent: #f0b73a; --accent-ink: #231800;
   --ok: #6fcf94; --warn: #f2b25c; --crit: #f08a82; --ok-bg: #173022; --warn-bg: #33270f; --crit-bg: #3a1a18;
   --shadow: 0 1px 2px rgba(0,0,0,.3);
-  --c1:#6f9be0; --c2:#e8a843; --c3:#4fbfb1; --c4:#cf7fc9; --c5:#ea7a70; --c6:#93bb59; --c7:#9b92ea; --c8:#c09a74; --c9:#9aa5b5;
+  --c1:#6f9be0; --c2:#e8a843; --c3:#4fbfb1; --c4:#cf7fc9; --c5:#ea7a70; --c6:#93bb59; --c7:#9b92ea; --c8:#c09a74; --c9:#9aa5b5; --c10:#5fb3d6;
   color-scheme: dark } }
 :root[data-theme="dark"] {
   --bg: #0f141c; --surface: #171e29; --surface-2: #1f2834; --fg: #e6ebf2; --muted: #98a3b4; --line: #2b3646;
   --ink: #9fc0ef; --accent: #f0b73a; --accent-ink: #231800;
   --ok: #6fcf94; --warn: #f2b25c; --crit: #f08a82; --ok-bg: #173022; --warn-bg: #33270f; --crit-bg: #3a1a18;
   --shadow: 0 1px 2px rgba(0,0,0,.3);
-  --c1:#6f9be0; --c2:#e8a843; --c3:#4fbfb1; --c4:#cf7fc9; --c5:#ea7a70; --c6:#93bb59; --c7:#9b92ea; --c8:#c09a74; --c9:#9aa5b5;
+  --c1:#6f9be0; --c2:#e8a843; --c3:#4fbfb1; --c4:#cf7fc9; --c5:#ea7a70; --c6:#93bb59; --c7:#9b92ea; --c8:#c09a74; --c9:#9aa5b5; --c10:#5fb3d6;
   color-scheme: dark }
 
 * { box-sizing: border-box; }
@@ -314,7 +314,9 @@ legend { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-
         <div class="field"><label for="f_provider">Anbieter *</label><input id="f_provider" name="provider" required placeholder="z. B. Musterversicherung AG"></div>
         <div class="field full"><label for="f_category">Kategorie</label><input id="f_category" name="category" autocomplete="off" placeholder="Unten antippen oder neue eingeben">
           <div id="catChips" class="chips cat-pick" role="group" aria-label="Vorhandene Kategorien"></div>
-          <span class="help cat-new" id="catHint" hidden></span></div>
+          <span class="help cat-new" id="catHint" hidden></span>
+          <div id="subWrap" hidden><span class="help" style="display:block;margin-top:8px">Unterteilung</span><div id="subChips" class="chips cat-pick" role="group" aria-label="Unterteilung"></div></div>
+          <input type="hidden" id="f_sub" name="sub"></div>
         <div class="field"><label for="f_status">Status</label>
           <select id="f_status" name="status"><option value="aktiv">Aktiv</option><option value="gekuendigt">Gekündigt</option><option value="beendet">Beendet</option></select></div>
       </div>
@@ -365,6 +367,15 @@ legend { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-
         <div class="photo-add"><label class="btn" for="photoFile">📷 Foto hinzufügen</label><span class="help" id="photoHint">Foto aufnehmen oder auswählen, Ausschnitt festlegen, fertig. Fotos werden verschlüsselt gespeichert.</span></div>
         <input type="file" id="photoFile" class="vh" accept="image/*">
       </div>
+      <fieldset>
+        <legend>Kosten teilen</legend>
+        <div class="form-grid">
+          <div class="field"><label for="f_share">Mein Anteil in %</label><input id="f_share" name="share" type="number" min="1" max="100" step="1" inputmode="numeric" placeholder="100">
+            <div class="chips cat-pick" id="shareChips"><button type="button" class="chip" data-share="100">100 %</button><button type="button" class="chip" data-share="50">50 %</button><button type="button" class="chip" data-share="33">⅓</button><button type="button" class="chip" data-share="25">25 %</button></div></div>
+          <div class="field"><label for="f_shareWith">Geteilt mit (optional)</label><input id="f_shareWith" name="shareWith" placeholder="z. B. Mitbewohner, Partnerin"></div>
+          <p class="full sub" id="shareInfo" style="margin:0;font-size:.85rem"></p>
+        </div>
+      </fieldset>
       <div id="delConfirm" class="confirm" hidden><span>Diesen Vertrag endgültig löschen?</span><span style="display:flex;gap:6px"><button type="button" class="btn small" id="delNo">Abbrechen</button><button type="button" class="btn small danger" id="delYes">Löschen</button></span></div>
     </div>
     <div class="dlg-foot">
@@ -476,9 +487,10 @@ legend { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-
   // ---------- Konstanten ----------
   const CATEGORIES = [
     "Versicherungen", "Strom & Energie", "Telefon & Internet", "TV & Streaming",
-    "Domains & Cloud", "Beruf & Business", "Mobilität", "Wohnen", "Sonstiges"
+    "Domains & Cloud", "Beruf & Business", "Mobilität", "Sport", "Bank", "Sonstiges"
   ];
-  const CAT_COLORS = ["--c1","--c2","--c3","--c4","--c5","--c6","--c7","--c8","--c9"];
+  const CAT_COLORS = ["--c1","--c2","--c3","--c4","--c5","--c6","--c7","--c8","--c10","--c9"];
+  const SUBCATS = { "Bank": ["Kredit", "Bankguthaben"] };
   const INTERVAL_LABEL = { 1: "monatlich", 3: "vierteljährlich", 6: "halbjährlich", 12: "jährlich" };
   const PLACEHOLDERS = [
     ["absender_name", "Ihr Name"], ["absender_adresse", "Ihre Adresse"], ["absender_email", "Ihre E-Mail"],
@@ -679,7 +691,9 @@ Mit freundlichen Grüßen
   const daysBetween = (a, b) => Math.round((b - a) / 86400000);
   const catIndex = (c) => { const i = CATEGORIES.indexOf(c); if (i >= 0) return i; let h = 0; for (const ch of String(c || "")) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h % (CATEGORIES.length - 1); };
   const catColor = (c) => `var(${CAT_COLORS[catIndex(c || "Sonstiges")]})`;
-  const monthly = (c) => (Number(c.cost) || 0) / (Number(c.interval) || 1);
+  const sharePct = (c) => { const v = Number(c.share); return v > 0 && v < 100 ? v : 100; };
+  const myCost = (c) => (Number(c.cost) || 0) * sharePct(c) / 100;
+  const monthly = (c) => myCost(c) / (Number(c.interval) || 1); // nur der eigene Anteil
 
   function toast(msg) {
     const t = document.createElement("div"); t.className = "toast"; t.textContent = msg;
@@ -784,8 +798,8 @@ Mit freundlichen Grüßen
 
     // Kategorien
     const cats = {};
-    for (const c of active) { const k = c.category || "Sonstiges"; (cats[k] ||= { m: 0, n: 0 }); cats[k].m += monthly(c); cats[k].n++; }
-    for (const k of CATEGORIES) if (!cats[k] && k !== "Sonstiges") cats[k] = { m: 0, n: 0 };
+    for (const c of active) { const k = c.category || "Sonstiges"; (cats[k] ||= { m: 0, n: 0, subs: {} }); cats[k].m += monthly(c); cats[k].n++; if (c.sub) cats[k].subs[c.sub] = (cats[k].subs[c.sub] || 0) + 1; }
+    for (const k of CATEGORIES) if (!cats[k] && k !== "Sonstiges") cats[k] = { m: 0, n: 0, subs: {} };
     const catRows = orderCats(Object.keys(cats), (a, b) => (cats[b].m - cats[a].m) || (cats[b].n - cats[a].n) || (CATEGORIES.indexOf(a) - CATEGORIES.indexOf(b))).map(k => [k, cats[k]]);
     const max = Math.max(1, ...catRows.map(r => r[1].m));
 
@@ -797,7 +811,7 @@ Mit freundlichen Grüßen
       ${needBackup && all.length ? `<div class="notice" style="background:var(--surface-2)">${lb ? "Ihre letzte Sicherungsdatei ist über 30 Tage alt." : "Sie haben noch keine Sicherungsdatei erstellt."} Sie hilft, falls Sie Passwort und Wiederherstellungscode verlieren. <a href="#absender">Jetzt sichern</a></div>` : ""}
       ${examples ? `<div class="notice" style="background:var(--surface-2)">Die Einträge mit dem Hinweis <strong>Beispiel</strong> sind Beispieldaten zum Ausprobieren. <button class="btn small" data-act="clear-examples" style="margin-left:6px">Beispiele löschen</button></div>` : ""}
       <div class="stats">
-        <div class="stat"><div class="label">Fixkosten pro Monat</div><div class="value">${esc(eur.format(totalM))}</div><div class="hint">${active.length} aktive Verträge</div></div>
+        <div class="stat"><div class="label">Fixkosten pro Monat${active.some(c => sharePct(c) < 100) ? " (Ihr Anteil)" : ""}</div><div class="value">${esc(eur.format(totalM))}</div><div class="hint">${active.length} aktive Verträge</div></div>
         <div class="stat"><div class="label">Pro Jahr</div><div class="value">${esc(eur.format(totalM * 12))}</div><div class="hint">alle Zahlungsweisen umgerechnet</div></div>
         <div class="stat"><div class="label">Fristen in 30 Tagen</div><div class="value" style="color:${urgent ? "var(--crit)" : "inherit"}">${urgent}</div><div class="hint">${soon} in den nächsten 90 Tagen</div></div>
         <div class="stat"><div class="label">Gekündigt</div><div class="value">${cancelled}</div><div class="hint">laufen noch bis Vertragsende</div></div>
@@ -828,7 +842,7 @@ Mit freundlichen Grüßen
               <span class="name"><span class="dot" style="background:${catColor(k)}"></span><span class="t">${esc(k)}</span></span>
               <span class="amt">${esc(eur.format(r.m))}</span>
               <span class="track"><span class="fill" style="display:block;width:${(r.m / max * 100).toFixed(1)}%;background:${catColor(k)}"></span></span>
-              <span class="meta">${r.n ? `${r.n} Vertr${r.n === 1 ? "ag" : "äge"} · ${totalM ? Math.round(r.m / totalM * 100) : 0} % der Fixkosten` : "Noch keine Verträge · Klicken, um einen hinzuzufügen"}</span>
+              <span class="meta">${r.n ? `${r.n} Vertr${r.n === 1 ? "ag" : "äge"} · ${totalM ? Math.round(r.m / totalM * 100) : 0} % der Fixkosten${Object.keys(r.subs).length ? " · " + Object.entries(r.subs).map(([n, x]) => `${x}× ${n}`).join(", ") : ""}` : "Noch keine Verträge · Klicken, um einen hinzuzufügen"}</span>
             </button></div>`).join("") || `<p class="sub">Noch keine aktiven Verträge.</p>`}</div>
         </section>
       </div>`;
@@ -844,7 +858,7 @@ Mit freundlichen Grüßen
     const q = state.q.trim().toLowerCase();
     let list = state.contracts.filter(c => state.showEnded || c.status !== "beendet");
     if (state.cat) list = list.filter(c => (c.category || "Sonstiges") === state.cat);
-    if (q) list = list.filter(c => [c.name, c.provider, c.category, c.contractNo, c.customerNo, c.notes].some(v => String(v || "").toLowerCase().includes(q)));
+    if (q) list = list.filter(c => [c.name, c.provider, c.category, c.sub, c.shareWith, c.contractNo, c.customerNo, c.notes].some(v => String(v || "").toLowerCase().includes(q)));
     const withS = list.map(c => ({ c, s: schedule(c) }));
     const far = new Date(9999, 0, 1);
     if (state.sort === "deadline") withS.sort((a, b) => (a.s.deadline || far) - (b.s.deadline || far));
@@ -894,8 +908,8 @@ Mit freundlichen Grüßen
     const notice = nv ? `${nv} ${({ m: ["Monat", "Monate"], w: ["Woche", "Wochen"], d: ["Tag", "Tage"] })[nu][nv === 1 ? 0 : 1]}` : "–";
     return `<article class="card ${isActive(c) ? "" : "cancelled"}" style="--cat:${catColor(c.category)}">
       <div class="row1">
-        <div><h3>${esc(c.name)}</h3><div class="prov">${esc(c.provider)} · ${esc(c.category || "Sonstiges")}</div></div>
-        <div class="price"><div class="big">${esc(eur.format(Number(c.cost) || 0))}</div><div class="per">${esc(INTERVAL_LABEL[c.interval] || "monatlich")}</div></div>
+        <div><h3>${esc(c.name)}</h3><div class="prov">${esc(c.provider)} · ${esc(c.category || "Sonstiges")}${c.sub ? " · " + esc(c.sub) : ""}</div></div>
+        <div class="price"><div class="big">${esc(eur.format(myCost(c)))}</div><div class="per">${esc(INTERVAL_LABEL[c.interval] || "monatlich")}</div>${sharePct(c) < 100 ? `<div class="per">Ihr Anteil ${esc(String(sharePct(c)).replace(".", ","))} % von ${esc(eur.format(Number(c.cost) || 0))}</div>` : ""}</div>
       </div>
       <div class="tags">${statusPill}${s.inMinTerm && isActive(c) ? `<span class="pill neutral">Mindestlaufzeit</span>` : ""}${c.example ? `<span class="pill example">Beispiel</span>` : ""}${(() => { const n = state.photos.filter(p => p.contractId === c.id).length; return n ? `<span class="pill neutral">📷 ${n}</span>` : ""; })()}</div>
       <dl class="kv">
@@ -997,14 +1011,14 @@ Mit freundlichen Grüßen
     const c = id ? state.contracts.find(x => x.id === id) : null;
     state.editing = c ? c.id : null;
     $("#dlgContractTitle").textContent = c ? "Vertrag bearbeiten" : "Neuer Vertrag";
-    const d = c || { interval: 1, renew: 1, noticeUnit: "m", noticeVal: 1, status: "aktiv", category: presetCat || state.cat || "" };
+    const d = { share: 100, ...(c || { interval: 1, renew: 1, noticeUnit: "m", noticeVal: 1, status: "aktiv", category: presetCat || state.cat || "" }) };
     for (const el of formC.elements) if (el.name) el.value = d[el.name] ?? "";
     $("#f_interval").value = String(d.interval || 1); $("#f_renew").value = String(d.renew ?? 1);
     $("#f_noticeUnit").value = d.noticeUnit || "m"; $("#f_status").value = d.status || "aktiv";
     $("#btnDelete").hidden = !c; $("#delConfirm").hidden = true;
     formContractId = c ? c.id : newId(); formPhotos = state.photos.filter(p => p.contractId === formContractId).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))); renderFormPhotos();
     lastOcrText = ""; lastImage = null; scanStatus(""); $("#scanText").hidden = true; formC.querySelectorAll(".prefilled").forEach(el => el.classList.remove("prefilled"));
-    toggleCancelled(); renderCatChips();
+    toggleCancelled(); renderCatChips(); renderShare();
     $("#btnSaveContract").disabled = !canWrite;
     dlgC.showModal();
   }
@@ -1017,7 +1031,22 @@ Mit freundlichen Grüßen
     const hint = $("#catHint");
     hint.hidden = !v || !!hit;
     hint.textContent = v && !hit ? `＋ Neue Kategorie „${v}“ wird beim Speichern angelegt.` : "";
+    const subs = SUBCATS[hit] || [], cur = $("#f_sub").value;
+    $("#subWrap").hidden = !subs.length;
+    if (!subs.includes(cur)) $("#f_sub").value = "";
+    $("#subChips").innerHTML = subs.map(n => `<button type="button" class="chip" data-subpick="${esc(n)}" aria-pressed="${n === $("#f_sub").value}">${esc(n)}</button>`).join("");
   }
+  $("#subChips").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-subpick]"); if (!b) return;
+    $("#f_sub").value = $("#f_sub").value === b.dataset.subpick ? "" : b.dataset.subpick; renderCatChips();
+  });
+  function renderShare() {
+    const v = Number($("#f_share").value) || 100, cost = Number($("#f_cost").value) || 0;
+    $("#shareChips").querySelectorAll("[data-share]").forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.share) === v)));
+    $("#shareInfo").textContent = v < 100 && cost ? `Sie zahlen ${eur.format(cost * v / 100)} von ${eur.format(cost)}. In Übersicht und Summen zählt nur Ihr Anteil.` : v < 100 ? "In Übersicht und Summen zählt nur Ihr Anteil." : "";
+  }
+  $("#shareChips").addEventListener("click", (e) => { const b = e.target.closest("[data-share]"); if (!b) return; $("#f_share").value = b.dataset.share; renderShare(); });
+  $("#f_share").addEventListener("input", renderShare); $("#f_cost").addEventListener("input", renderShare);
   $("#f_category").addEventListener("input", renderCatChips);
   $("#catChips").addEventListener("click", (e) => {
     const b = e.target.closest("[data-catpick]"); if (!b) return;
@@ -1037,6 +1066,7 @@ Mit freundlichen Grüßen
       cancelledTo: f.status === "aktiv" ? "" : (f.cancelledTo || ""),
       contractNo: f.contractNo.trim(), customerNo: f.customerNo.trim(), providerAddress: f.providerAddress.trim(),
       providerEmail: f.providerEmail.trim(), notes: f.notes.trim(),
+      sub: f.sub || "", share: Math.min(100, Math.max(1, Math.round(Number(f.share) || 100))), shareWith: (f.shareWith || "").trim(),
       updatedAt: new Date().toISOString()
     };
     if (prev && prev.example) data.example = true;
