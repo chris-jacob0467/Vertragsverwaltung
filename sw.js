@@ -1,4 +1,4 @@
-const CACHE = "vertragsordner-v13";
+const CACHE = "vertragsordner-v14";
 const ASSETS = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png",
   "./vendor/firebase/firebase-app-compat.js", "./vendor/firebase/firebase-auth-compat.js", "./vendor/firebase/firebase-firestore-compat.js"];
 self.addEventListener("install", (e) => {

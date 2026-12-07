@@ -136,6 +136,11 @@ body.is-dragging { user-select: none; -webkit-user-select: none; cursor: grabbin
 .panel-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px 12px; margin-bottom: 12px; }
 .panel-head h3 { margin: 0; }
 .blocks { display: grid; gap: 16px; }
+.privacy { font-size: .92rem; line-height: 1.55; }
+.privacy h3 { font-size: 1rem; margin: 6px 0 -6px; }
+.privacy p, .privacy ul { margin: 0; }
+.privacy ul { padding-left: 20px; display: grid; gap: 4px; }
+.auth-foot { margin: 18px 0 0; text-align: center; font-size: .85rem; color: var(--muted); }
 .pill.future { background: var(--surface-2); color: var(--ink); border: 1px dashed var(--ink); }
 .move-list { display: grid; gap: 6px; }
 .move-opt { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 12px 14px; min-height: 48px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--fg); font: inherit; cursor: pointer; }
@@ -406,6 +411,12 @@ legend { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-
       <button type="submit" class="btn primary" id="btnSaveContract">Speichern</button>
     </div>
   </form>
+</dialog>
+
+<!-- Datenschutz & Hinweise -->
+<dialog id="dlgPrivacy" aria-labelledby="privTitle">
+  <div class="dlg-head"><h2 id="privTitle">Datenschutz &amp; Hinweise</h2><button type="button" class="btn small" data-close>Schließen</button></div>
+  <div class="dlg-body privacy" id="privBody"></div>
 </dialog>
 
 <!-- Kategorie wählen -->
@@ -1052,6 +1063,7 @@ Mit freundlichen Grüßen
           <button type="button" class="btn" data-act="acct-pw">Passwort ändern</button>
           <button type="button" class="btn" data-act="logout">Abmelden</button>
           <button type="button" class="btn danger" data-act="acct-delete">Konto löschen</button>
+          <button type="button" class="btn" data-act="privacy">Datenschutz &amp; Hinweise</button>
         </div>`}
     </section>`;
   }
@@ -1077,6 +1089,44 @@ Mit freundlichen Grüßen
     $("#btnSaveContract").disabled = !canWrite;
     dlgC.showModal();
   }
+  // ---------- Datenschutzhinweise ----------
+  const OPERATOR = { name: "Christoph Jacob", email: "consulting@jacob-chris.de" };
+  function privacyHtml() {
+    const mail = `<a href="mailto:${esc(OPERATOR.email)}">${esc(OPERATOR.email)}</a>`;
+    return `
+      <p><strong>Vertragsordner</strong> ist eine private, nicht kommerzielle App. Sie ist kostenlos, enthält keine Werbung und kein Tracking und wird ohne Gewähr bereitgestellt.</p>
+      <h3>Verantwortlich</h3>
+      <p>${esc(OPERATOR.name)}<br>E-Mail: ${mail}</p>
+      <h3>Welche Daten gespeichert werden</h3>
+      <ul>
+        <li><strong>Anmeldedaten:</strong> Ihre E-Mail-Adresse und Ihr Passwort (nur als nicht umkehrbarer Hash), dazu Zeitpunkt der Registrierung und der letzten Anmeldung.</li>
+        <li><strong>Ihre Inhalte:</strong> Verträge, Vorlagen, Absenderdaten und Fotos. Sie werden <strong>auf Ihrem Gerät verschlüsselt</strong> (AES-256), bevor sie übertragen werden. Lesen kann sie nur, wer Ihr Passwort oder Ihren Wiederherstellungscode kennt – nicht der Betreiber, nicht Google und nicht GitHub. Der Betreiber sieht lediglich Ihre E-Mail-Adresse und die Anzahl Ihrer verschlüsselten Einträge.</li>
+        <li><strong>Technische Daten:</strong> Beim Aufruf der App verarbeiten die Anbieter unten Ihre IP-Adresse und Zeitpunkt des Zugriffs, um die App auszuliefern und die Sicherheit zu gewährleisten.</li>
+        <li><strong>Auf Ihrem Gerät:</strong> Ein Schlüssel, damit Sie nicht bei jedem Start Ihr Passwort eingeben müssen, sowie die App-Dateien für den Offline-Betrieb. Beim Abmelden wird der Schlüssel gelöscht. Es werden keine Cookies zu Werbe- oder Analysezwecken gesetzt.</li>
+        <li><strong>Texterkennung (Scannen):</strong> Fotos und PDFs werden nur auf Ihrem Gerät ausgewertet und dafür nicht hochgeladen.</li>
+      </ul>
+      <h3>Wo die Daten liegen</h3>
+      <ul>
+        <li><strong>Google Firebase</strong> (Google Ireland Ltd. / Google LLC) als Auftragsverarbeiter: Ihre verschlüsselten Inhalte liegen im Rechenzentrum <strong>Frankfurt am Main</strong>. Die Anmeldung (Firebase Authentication) wird von Google weltweit betrieben, Anmeldedaten können daher auch in den USA verarbeitet werden. Google ist nach dem EU-US Data Privacy Framework zertifiziert.</li>
+        <li><strong>GitHub Pages</strong> (GitHub Inc., USA) liefert die App-Dateien aus. GitHub ist ebenfalls nach dem EU-US Data Privacy Framework zertifiziert.</li>
+      </ul>
+      <p>Weitere Dienste werden nicht eingebunden; Schriften und Programmteile liegen in der App selbst.</p>
+      <h3>Zweck und Rechtsgrundlage</h3>
+      <p>Die Daten werden nur verarbeitet, um Ihnen die App bereitzustellen, die Sie selbst nutzen möchten (Art. 6 Abs. 1 lit. b DSGVO). Eine Weitergabe an Dritte oder eine Auswertung findet nicht statt.</p>
+      <h3>Speicherdauer und Löschung</h3>
+      <p>Ihre Daten bleiben gespeichert, bis Sie Ihr Konto löschen. Unter <em>Meine Daten → Konto löschen</em> werden Konto und alle Inhalte sofort und endgültig gelöscht.</p>
+      <h3>Ihre Rechte</h3>
+      <p>Sie haben das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Datenübertragbarkeit (über <em>Sicherung erstellen</em>) und Widerspruch. Wenden Sie sich dazu an ${mail}. Außerdem können Sie sich bei einer Datenschutz-Aufsichtsbehörde beschweren.</p>
+      <h3>Wichtige Hinweise</h3>
+      <ul>
+        <li>Bewahren Sie Ihren <strong>Wiederherstellungscode</strong> sicher auf. Ohne Passwort und Code kann niemand Ihre Daten wiederherstellen – auch der Betreiber nicht.</li>
+        <li>Erstellen Sie gelegentlich eine Sicherungsdatei. Diese Datei ist <strong>nicht verschlüsselt</strong>; bewahren Sie sie sorgfältig auf.</li>
+        <li>Berechnete Kündigungsfristen und die Briefvorlagen sind eine Hilfe, aber keine Rechtsberatung. Maßgeblich sind Ihre Vertragsunterlagen.</li>
+        <li>Die App wird privat und unentgeltlich bereitgestellt. Eine Haftung für Datenverlust oder Fehler ist im gesetzlich zulässigen Rahmen ausgeschlossen; die Haftung für Vorsatz und grobe Fahrlässigkeit bleibt unberührt.</li>
+      </ul>
+      <p class="sub">Stand: Dezember 2026</p>`;
+  }
+
   // Fenster „Kategorie ändern“ direkt von der Vertragskarte
   const dlgM = $("#dlgMove"); let moveId = null;
   function openMove(id) {
@@ -1930,6 +1980,7 @@ Mit freundlichen Grüßen
     else if (act === "acct-cancel") { state.acctMode = null; render(); }
     else if (act === "logout") { await logout(); }
     else if (act === "move") openMove(id);
+    else if (act === "privacy") { $("#privBody").innerHTML = privacyHtml(); $("#dlgPrivacy").showModal(); }
     else if (act === "cat-rename") { state.renameCat = state.cat; render(); const i = $("#rn_name"); if (i) { i.focus(); i.select(); } }
     else if (act === "cat-rename-cancel") { state.renameCat = null; render(); }
     else if (act === "reset-order") { try { await store.saveLayout({ catOrder: [] }); toast("Standard-Reihenfolge wiederhergestellt"); } catch (err) { toast(failMsg(err)); } }
@@ -2130,6 +2181,7 @@ Mit freundlichen Grüßen
         <div class="field"><label for="r_email">E-Mail-Adresse</label><input id="r_email" type="email" autocomplete="username" required value="${esc(opts.email || "")}"></div>
         <div class="field"><label for="r_pw">Passwort</label><input id="r_pw" type="password" autocomplete="new-password" minlength="10" required></div>
         <div class="field"><label for="r_pw2">Passwort wiederholen</label><input id="r_pw2" type="password" autocomplete="new-password" minlength="10" required></div>
+        <p class="sub" style="margin:0;font-size:.85rem">Mit dem Erstellen des Kontos bestätigen Sie, die <button type="button" class="linkbtn" data-act="privacy">Datenschutzhinweise</button> gelesen zu haben.</p>
         <button class="btn primary" type="submit">Konto erstellen</button>
       </form>
       <div class="auth-links"><button class="linkbtn" data-auth="login">Ich habe schon ein Konto</button></div>`;
@@ -2168,7 +2220,7 @@ Mit freundlichen Grüßen
       <label class="check"><input type="checkbox" id="codeOk"> Ich habe den Wiederherstellungscode sicher aufbewahrt.</label>
       <button class="btn primary" data-auth="codedone" id="codeDone" disabled>Weiter zur App</button>`;
     else if (mode === "busy") h = `<h2>${esc(opts.title || "Einen Moment …")}</h2><p>${esc(opts.text || "")}</p>`;
-    authEl.innerHTML = `<div class="auth-card">${brandHtml}${h}</div>`;
+    authEl.innerHTML = `<div class="auth-card">${brandHtml}${h}<p class="auth-foot"><button type="button" class="linkbtn" data-act="privacy">Datenschutz &amp; Hinweise</button></p></div>`;
     authEl.dataset.code = opts.code || "";
     const first = authEl.querySelector("input:not([hidden]):not([type=checkbox])"); if (first && mode !== "showcode") first.focus();
   }
