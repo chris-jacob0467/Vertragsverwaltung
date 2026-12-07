@@ -216,6 +216,10 @@ dialog::backdrop { background: rgba(15,20,28,.5); }
 .pick-line:hover { background: var(--surface-2); }
 .pick-line[aria-pressed="true"] { background: var(--warn-bg); border-color: var(--accent); }
 .pick-line .hint { font-family: var(--font-mono); font-size: .78rem; color: var(--ok); white-space: nowrap; }
+.crop-wrap { position: relative; display: grid; place-items: center; background: var(--surface-2); border-radius: 10px; padding: 6px; }
+#cropCanvas { display: block; width: 100%; height: auto; max-height: 62vh; object-fit: contain; touch-action: none; cursor: crosshair; border-radius: 4px; }
+.crop-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.crop-actions .btn { flex: 1 1 auto; justify-content: center; }
 .pick-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .pick-head input { flex: 1 1 160px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); min-width: 0; }
 .field input, .field select, .field textarea { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); width: 100%; min-width: 0; }
@@ -356,18 +360,36 @@ legend { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-
 
 <!-- Text aus Foto für ein Feld wählen -->
 <dialog id="dlgPick" aria-labelledby="pickTitle">
-  <div class="dlg-head"><h2 id="pickTitle">Text wählen</h2><button type="button" class="btn small" data-close>Schließen</button></div>
+  <div class="dlg-head"><h2 id="pickTitle">Aus Foto übernehmen</h2><button type="button" class="btn small" data-close>Schließen</button></div>
   <div class="dlg-body">
-    <div class="pick-head">
-      <input type="search" id="pickFilter" placeholder="Suchen …" aria-label="Zeilen durchsuchen">
-      <label class="btn small" for="fieldScanFile">Neues Foto / PDF</label>
-      <input type="file" id="fieldScanFile" class="vh" accept="image/*,application/pdf" multiple>
-    </div>
     <div id="pickStatus" class="info" role="status" hidden></div>
-    <p class="sub" id="pickHelp"></p>
-    <div class="pick-list" id="pickList"></div>
+    <div id="cropView" hidden>
+      <p class="sub" id="cropHelp" style="margin:0 0 8px"></p>
+      <div class="crop-wrap"><canvas id="cropCanvas" aria-label="Foto: Rahmen um die gewünschte Angabe ziehen"></canvas></div>
+      <div class="crop-actions" style="margin-top:10px">
+        <button type="button" class="btn primary" id="cropRead" disabled>Ausschnitt lesen</button>
+        <button type="button" class="btn" id="cropReset" hidden>Ganzes Foto</button>
+        <button type="button" class="btn" id="cropWhole">Ganze Seite lesen</button>
+      </div>
+    </div>
+    <div id="cropResult" class="field" hidden>
+      <label for="cropText">Erkannt – bei Bedarf korrigieren</label>
+      <textarea id="cropText" rows="3"></textarea>
+      <div class="crop-actions" style="margin-top:6px"><button type="button" class="btn accent" id="cropApply">Übernehmen</button></div>
+    </div>
+    <div id="lineView" hidden>
+      <div class="pick-head">
+        <input type="search" id="pickFilter" placeholder="Suchen …" aria-label="Zeilen durchsuchen">
+      </div>
+      <p class="sub" id="pickHelp"></p>
+      <div class="pick-list" id="pickList"></div>
+      <div class="crop-actions" id="pickFoot" hidden style="margin-top:8px"><button type="button" class="btn primary" id="pickApply">Übernehmen</button></div>
+    </div>
+    <div class="crop-actions">
+      <label class="btn" for="fieldScanFile">Anderes Foto / PDF wählen</label>
+      <input type="file" id="fieldScanFile" class="vh" accept="image/*,application/pdf">
+    </div>
   </div>
-  <div class="dlg-foot" id="pickFoot" hidden><button type="button" class="btn primary" id="pickApply">Übernehmen</button></div>
 </dialog>
 
 <!-- Vorlage bearbeiten -->
@@ -936,7 +958,7 @@ Mit freundlichen Grüßen
     $("#f_interval").value = String(d.interval || 1); $("#f_renew").value = String(d.renew ?? 1);
     $("#f_noticeUnit").value = d.noticeUnit || "m"; $("#f_status").value = d.status || "aktiv";
     $("#btnDelete").hidden = !c; $("#delConfirm").hidden = true;
-    lastOcrText = ""; scanStatus(""); $("#scanText").hidden = true; formC.querySelectorAll(".prefilled").forEach(el => el.classList.remove("prefilled"));
+    lastOcrText = ""; lastImage = null; scanStatus(""); $("#scanText").hidden = true; formC.querySelectorAll(".prefilled").forEach(el => el.classList.remove("prefilled"));
     toggleCancelled();
     $("#btnSaveContract").disabled = !canWrite;
     dlgC.showModal();
@@ -993,7 +1015,7 @@ Mit freundlichen Grüßen
     const url = URL.createObjectURL(file);
     try {
       const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
-      const sc = Math.min(1, 2400 / Math.max(img.naturalWidth, img.naturalHeight));
+      const sc = Math.min(1, 3200 / Math.max(img.naturalWidth, img.naturalHeight));
       const c = document.createElement("canvas");
       c.width = Math.round(img.naturalWidth * sc); c.height = Math.round(img.naturalHeight * sc);
       c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
@@ -1196,7 +1218,7 @@ Mit freundlichen Grüßen
         for (const c of res.canvases) { const w = await getOcr(); text += ocrText((await w.recognize(c)).data); }
       } else {
         statusSink("Foto wird vorbereitet …");
-        const c = await imageToCanvas(f);
+        const c = await imageToCanvas(f); lastImage = c;
         const w = await getOcr();
         text += ocrText((await w.recognize(c)).data);
       }
@@ -1204,7 +1226,7 @@ Mit freundlichen Grüßen
     lastOcrText = text;
     return text;
   }
-  let lastOcrText = "";
+  let lastOcrText = "", lastImage = null;
   async function runScan(files) {
     statusSink = scanStatus;
     let text;
@@ -1247,10 +1269,11 @@ Mit freundlichen Grüßen
   }
   const dlgP = $("#dlgPick");
   let pickTarget = null, pickSel = [];
+  const kindOf = () => PICK_FIELDS[pickTarget].kind;
   function extractFor(kind, line) {
     if (kind === "amount") { const m = line.match(AMOUNT); return m ? String(Number(m[1].replace(/[.\s]/g, "") + "." + m[2])) : ""; }
     if (kind === "date") return parseDate(line.match(DATE));
-    if (kind === "email") { const m = line.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/); return m ? m[0] : ""; }
+    if (kind === "email") { const m = line.replace(/\s+@\s+/g, "@").match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/); return m ? m[0] : ""; }
     if (kind === "id") {
       const after = line.includes(":") ? line.slice(line.lastIndexOf(":") + 1).trim() : "";
       if (after && /\d/.test(after)) return after.slice(0, 40);
@@ -1260,19 +1283,123 @@ Mit freundlichen Grüßen
     return line.trim();
   }
   const pickStatus = (t) => { const el = $("#pickStatus"); el.hidden = !t; el.textContent = t || ""; };
+  function showMode(mode) { $("#cropView").hidden = mode !== "crop"; $("#lineView").hidden = mode !== "lines"; $("#cropResult").hidden = true; }
+
+  // Foto anzeigen: antippen = vergrößern, ziehen = Rahmen
+  const cv = $("#cropCanvas"); let view = null, rect = null, cdrag = null;
+  const CW = 1200;
+  function setView(v) {
+    view = v; rect = null;
+    cv.width = CW; cv.height = Math.round(CW * v.h / v.w);
+    $("#cropRead").disabled = true;
+    const zoomed = v.w < lastImage.width - 1;
+    $("#cropReset").hidden = !zoomed;
+    $("#cropHelp").innerHTML = zoomed
+      ? "<strong>2. Ziehen Sie mit dem Finger einen Rahmen</strong> um die Angabe. Dann „Ausschnitt lesen“. Nochmals tippen vergrößert weiter."
+      : "<strong>1. Tippen Sie auf die Stelle</strong>, an der die Angabe steht. Das Foto wird dort vergrößert.";
+    drawCrop();
+  }
+  function drawCrop() {
+    if (!lastImage || !view) return;
+    const g = cv.getContext("2d");
+    g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height);
+    g.drawImage(lastImage, view.x, view.y, view.w, view.h, 0, 0, cv.width, cv.height);
+    if (rect && rect.w > 2 && rect.h > 2) {
+      g.fillStyle = "rgba(15,20,28,.45)";
+      g.fillRect(0, 0, cv.width, rect.y); g.fillRect(0, rect.y + rect.h, cv.width, cv.height - rect.y - rect.h);
+      g.fillRect(0, rect.y, rect.x, rect.h); g.fillRect(rect.x + rect.w, rect.y, cv.width - rect.x - rect.w, rect.h);
+      g.strokeStyle = "#e2a316"; g.lineWidth = 4; g.strokeRect(rect.x, rect.y, rect.w, rect.h);
+    }
+  }
+  function showCrop() { setView({ x: 0, y: 0, w: lastImage.width, h: lastImage.height }); showMode("crop"); }
+  function zoomAt(px, py) {
+    // px/py in Bildkoordinaten; Ausschnitt etwa 1/3 der Bildbreite, Querformat
+    const w = Math.max(200, Math.min(view.w / 2.5, lastImage.width)), h = Math.min(lastImage.height, w * 0.75);
+    const x = Math.max(0, Math.min(lastImage.width - w, px - w / 2)), y = Math.max(0, Math.min(lastImage.height - h, py - h / 2));
+    setView({ x, y, w, h });
+  }
+  const toCanvas = (e) => { const b = cv.getBoundingClientRect(); return { x: (e.clientX - b.left) * cv.width / b.width, y: (e.clientY - b.top) * cv.height / b.height }; };
+  cv.addEventListener("pointerdown", (e) => { e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch {} cdrag = toCanvas(e); rect = { x: cdrag.x, y: cdrag.y, w: 0, h: 0 }; });
+  cv.addEventListener("pointermove", (e) => {
+    if (!cdrag) return; e.preventDefault(); const q = toCanvas(e);
+    rect = { x: Math.max(0, Math.min(cdrag.x, q.x)), y: Math.max(0, Math.min(cdrag.y, q.y)), w: Math.abs(q.x - cdrag.x), h: Math.abs(q.y - cdrag.y) };
+    drawCrop();
+  });
+  const endDragCrop = (e) => {
+    if (!cdrag) return;
+    const start = cdrag; cdrag = null;
+    const moved = rect && (rect.w > 25 || rect.h > 25);
+    if (!moved) { // Antippen: vergrößern
+      rect = null;
+      zoomAt(view.x + start.x * view.w / cv.width, view.y + start.y * view.h / cv.height);
+      return;
+    }
+    $("#cropRead").disabled = false; drawCrop();
+  };
+  cv.addEventListener("pointerup", endDragCrop); cv.addEventListener("pointercancel", () => { cdrag = null; });
+  $("#cropReset").addEventListener("click", showCrop);
+  window.__cropView = () => view;
+
+  async function readRegion() {
+    if (!rect) return;
+    const k = view.w / cv.width;
+    const sx = view.x + rect.x * k, sy = view.y + rect.y * k, sw = rect.w * k, sh = rect.h * k;
+    const pad = 6, scale = Math.max(1, Math.min(4, 1400 / sw));
+    const c = document.createElement("canvas");
+    c.width = Math.round((sw + pad * 2) * scale); c.height = Math.round((sh + pad * 2) * scale);
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+    g.imageSmoothingQuality = "high";
+    g.drawImage(lastImage, Math.max(0, sx - pad), Math.max(0, sy - pad), sw + pad * 2, sh + pad * 2, 0, 0, c.width, c.height);
+    statusSink = pickStatus;
+    try {
+      const w = await getOcr();
+      const text = ocrText((await w.recognize(c)).data).trim();
+      pickStatus("");
+      showResult(text);
+    } catch (err) { console.error(err); pickStatus("Der Ausschnitt konnte nicht gelesen werden: " + (err && err.message ? err.message : "unbekannter Fehler")); }
+    finally { statusSink = scanStatus; }
+  }
+  function showResult(text) {
+    const k = kindOf();
+    let v = text;
+    if (k !== "multi" && k !== "text") v = extractFor(k, text.replace(/\n/g, " ")) || text.replace(/\n/g, " ");
+    else if (k === "text") v = text.replace(/\n/g, " ");
+    if (k === "date" && /^\d{4}-\d{2}-\d{2}$/.test(v)) v = fmtDate(parseISO(v));
+    if (k === "amount" && /^\d+(\.\d+)?$/.test(v)) v = Number(v).toFixed(2).replace(".", ",");
+    $("#cropText").value = v || "";
+    $("#cropResult").hidden = false;
+    if (!text) pickStatus("Im Ausschnitt wurde kein Text erkannt. Ziehen Sie den Rahmen etwas größer oder nehmen Sie ein schärferes Foto.");
+    $("#cropText").focus();
+  }
+  $("#cropRead").addEventListener("click", readRegion);
+  $("#cropApply").addEventListener("click", () => {
+    const k = kindOf(); let v = $("#cropText").value.trim();
+    if (!v) return;
+    if (k === "amount") { const m = v.match(/(\d+(?:[.\s]\d{3})*)(?:,(\d{1,2}))?/); v = m ? String(Number(m[1].replace(/[.\s]/g, "") + "." + (m[2] || "0"))) : ""; }
+    if (k === "date") v = parseDate(v.match(DATE)) || (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "");
+    if (!v) { toast(k === "date" ? "Bitte ein Datum wie 01.03.2024 eingeben." : "Bitte einen Betrag wie 120,50 eingeben."); return; }
+    fillField(v);
+  });
+  $("#cropWhole").addEventListener("click", async () => {
+    if (!lastImage) return;
+    statusSink = pickStatus;
+    try { const w = await getOcr(); lastOcrText = ocrText((await w.recognize(lastImage)).data); pickStatus(""); showLines(); }
+    catch (err) { console.error(err); pickStatus("Die Seite konnte nicht gelesen werden: " + (err && err.message ? err.message : "unbekannter Fehler")); }
+    finally { statusSink = scanStatus; }
+  });
+
+  // Zeilenliste (für PDFs oder „Ganze Seite lesen“)
+  function showLines() { showMode("lines"); $("#pickFilter").value = ""; renderPick(); }
   function renderPick() {
     const cfg = PICK_FIELDS[pickTarget]; const multi = cfg.kind === "multi";
     const q = $("#pickFilter").value.trim().toLowerCase();
     const lines = [...new Set(lastOcrText.split("\n").map(l => l.replace(/\s+/g, " ").trim()).filter(l => l.length > 1))];
     const shown = lines.filter(l => !q || l.toLowerCase().includes(q))
-      .map(l => ({ l, v: multi ? l : extractFor(cfg.kind, l) }))
-      .filter(x => x.v);
-    $("#pickHelp").textContent = !lastOcrText ? "" : multi
-      ? "Tippen Sie die passenden Zeilen in der richtigen Reihenfolge an, dann auf „Übernehmen“."
-      : "Tippen Sie die Zeile an, in der die Angabe steht. Rechts sehen Sie, was übernommen wird.";
-    $("#pickFoot").hidden = !multi || !lastOcrText;
+      .map(l => ({ l, v: multi ? l : extractFor(cfg.kind, l) })).filter(x => x.v);
+    $("#pickHelp").textContent = multi ? "Tippen Sie die passenden Zeilen in der richtigen Reihenfolge an, dann auf „Übernehmen“." : "Tippen Sie die Zeile an, in der die Angabe steht. Grün: das wird übernommen.";
+    $("#pickFoot").hidden = !multi;
     const list = $("#pickList"); list.innerHTML = "";
-    if (lastOcrText && !shown.length) list.innerHTML = `<p class="sub">${cfg.kind === "text" || multi ? "Keine Zeilen gefunden." : "Keine passende Zeile gefunden (z. B. kein Betrag oder Datum)."} Versuchen Sie ein neues Foto.</p>`;
+    if (!shown.length) list.innerHTML = `<p class="sub">Keine passende Zeile gefunden.</p>`;
     for (const { l, v } of shown) {
       const b = document.createElement("button"); b.type = "button"; b.className = "pick-line";
       const t = document.createElement("span"); t.textContent = l; b.appendChild(t);
@@ -1288,28 +1415,28 @@ Mit freundlichen Grüßen
   function fillField(v) {
     const el = $("#" + pickTarget); if (!el) return;
     if (pickTarget === "f_notes" && el.value) el.value = el.value + "\n" + v; else el.value = v;
-    el.classList.add("prefilled"); dlgP.close(); el.focus();
+    el.classList.add("prefilled"); dlgP.close();
     toast(`${PICK_FIELDS[pickTarget].label} übernommen`);
   }
   function openPick(id) {
-    pickTarget = id; pickSel = []; $("#pickFilter").value = ""; pickStatus("");
+    pickTarget = id; pickSel = []; pickStatus(""); rect = null;
     $("#pickTitle").textContent = PICK_FIELDS[id].label + " aus Foto";
-    renderPick();
+    if (lastImage) showCrop(); else if (lastOcrText) showLines(); else showMode("none");
     dlgP.showModal();
-    if (!lastOcrText) { pickStatus("Fotografieren Sie die Seite, auf der die Angabe steht, oder wählen Sie ein Foto bzw. PDF."); $("#fieldScanFile").click(); }
+    if (!lastImage && !lastOcrText) { pickStatus("Fotografieren Sie die Seite mit der Angabe oder wählen Sie ein Foto bzw. PDF."); $("#fieldScanFile").click(); }
   }
   $("#formContract").addEventListener("click", (e) => { const b = e.target.closest("[data-pick]"); if (b) { e.preventDefault(); openPick(b.dataset.pick); } });
   $("#pickFilter").addEventListener("input", renderPick);
   $("#pickApply").addEventListener("click", () => { if (pickSel.length) fillField(pickSel.join("\n")); else toast("Bitte zuerst Zeilen antippen."); });
   $("#fieldScanFile").addEventListener("change", async (e) => {
-    const files = [...(e.target.files || [])]; e.target.value = "";
-    if (!files.length) return;
+    const f = (e.target.files || [])[0]; e.target.value = "";
+    if (!f) return;
     statusSink = pickStatus;
-    try { await ocrFiles(files); pickStatus(""); }
-    catch (err) { console.error(err); pickStatus("Die Texterkennung konnte nicht geladen werden oder die Datei ist nicht lesbar."); return; }
+    try {
+      if (f.type === "application/pdf" || /\.pdf$/i.test(f.name)) { lastImage = null; await ocrFiles([f]); pickStatus(""); showLines(); }
+      else { pickStatus("Foto wird geladen …"); lastImage = await imageToCanvas(f); pickStatus(""); showCrop(); }
+    } catch (err) { console.error(err); pickStatus("Die Datei konnte nicht geöffnet werden: " + (err && err.message ? err.message : "unbekannter Fehler")); }
     finally { statusSink = scanStatus; }
-    $("#scanTextPre").textContent = lastOcrText.trim(); $("#scanText").hidden = false;
-    renderPick();
   });
 
   // ---------- Vorlagen-Dialog ----------
