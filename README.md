@@ -12,7 +12,29 @@ Eine kleine Web-App, mit der man Verträge, monatliche Fixkosten und Kündigungs
 ## Datenschutz & Sicherheit
 - Jede Person meldet sich mit eigener E-Mail-Adresse und eigenem Passwort an und sieht nur die eigenen Verträge.
 - Alle Verträge werden **auf dem Gerät verschlüsselt** (AES-256-GCM), bevor sie in die Cloud gehen. Der Schlüssel ist mit dem Passwort (PBKDF2, 600.000 Runden) und einem Wiederherstellungscode gesichert. Weder der Betreiber noch Google kann die Inhalte lesen.
-- Speicherort der verschlüsselten Daten: Google Firebase / Cloud Firestore, Rechenzentrum Frankfurt (europe-west3). Die Anmeldedaten (E-Mail-Adresse) verwaltet Firebase Authentication.
+- Speicherort der verschlüsselten Daten: Google Firebase / Cloud Firestore, Rechenzentrum Frankfurt (europe-west3). Die Anmeldedaten (E-Mail-Adresse) verwaltet Firebase Authentication (weltweit, auch USA).
+- Schriften und Programmteile (Texterkennung, PDF-Leser, Firebase) liegen in der App selbst. Außer GitHub und Firebase wird kein fremder Server aufgerufen.
 - In diesem Repository liegt nur der Programmcode, keine Vertragsdaten.
 
 **Wichtig:** Wer Passwort **und** Wiederherstellungscode verliert, kann seine Verträge nicht mehr öffnen. Unter **Meine Daten → Sicherung erstellen** lässt sich zusätzlich eine (unverschlüsselte) Sicherungsdatei anlegen.
+
+## Was sich geändert hat
+
+### 7. Dezember 2026
+- **Datenschutz & Hinweise:** eigene Seite in der App (Link auf der Anmeldeseite, bei der Registrierung und unter *Meine Daten*).
+- **Keine fremden Server mehr:** Schriften und Programmteile liegen in der App, keine Verbindung zu Google Fonts, jsdelivr oder cdnjs.
+- **Verträge, die erst in Zukunft beginnen,** zählen erst ab Vertragsbeginn zu den Kosten. Die Übersicht zeigt, was ab wann dazukommt; auf der Karte steht „beginnt am …“.
+- **Kategorie ändern** direkt auf der Vertragskarte: Fenster mit allen Kategorien zum Antippen, auch neue Kategorie anlegen.
+- **Übersicht:** „Kosten nach Kategorie“ steht oben, die Kündigungsfristen darunter. Beide Bereiche lassen sich am Griff ⠿ verschieben.
+- **Kategorie umbenennen:** in der Vertragsliste einer Kategorie; alle Verträge werden mit verschoben.
+- **Neue Kategorien:** „Wohnen“ heißt jetzt „Sport“, neu ist „Bank“ mit Unterteilung *Kredit* und *Bankguthaben*.
+- **Kosten teilen:** pro Vertrag „Mein Anteil in %“ (z. B. 50 %) und „Geteilt mit“. In allen Summen zählt nur der eigene Anteil.
+- **Kategorie wählen:** vorhandene Kategorien als Knöpfe unter dem Feld; bei einer neuen erscheint ein Hinweis.
+- **Fotos zum Vertrag:** aufnehmen oder auswählen, Ausschnitt mit verschiebbaren Ecken festlegen, verschlüsselt speichern, ansehen, teilen, löschen.
+- **Scan einzelner Felder** (📷 Scan): Foto antippen zum Vergrößern, Rahmen um die Angabe ziehen, Ergebnis prüfen und übernehmen. Barcodes, Logos und Bildrauschen werden herausgefiltert.
+
+### 4. Dezember 2026
+- **Police scannen:** Fotos und PDFs werden auf dem Gerät gelesen und die Felder vorausgefüllt.
+- **Cloud-Abgleich** zwischen iPhone, iPad und Laptop mit Ende-zu-Ende-Verschlüsselung (Firebase, Frankfurt); eigenes Konto pro Person, Wiederherstellungscode.
+- **Eigenständige App** für den Home-Bildschirm, ohne Umweg über Claude.
+- Grundfunktionen: Verträge nach Kategorien, Fixkosten, Kündigungsfristen, Kündigungsvorlagen, Sortieren der Kategorien per Drag & Drop, Sicherungsdatei.
