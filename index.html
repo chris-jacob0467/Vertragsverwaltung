@@ -131,6 +131,7 @@ body.is-dragging { user-select: none; -webkit-user-select: none; cursor: grabbin
 .panel-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px 12px; margin-bottom: 12px; }
 .panel-head h3 { margin: 0; }
 .blocks { display: grid; gap: 16px; }
+.pill.future { background: var(--surface-2); color: var(--ink); border: 1px dashed var(--ink); }
 .move-list { display: grid; gap: 6px; }
 .move-opt { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 12px 14px; min-height: 48px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--fg); font: inherit; cursor: pointer; }
 .move-opt:hover { background: var(--surface-2); }
@@ -762,6 +763,9 @@ Mit freundlichen Grüßen
     return { cls: "ok", label: `in ${Math.round(d / 30)} Mon.`, days: d };
   }
   const isActive = (c) => !c.status || c.status === "aktiv";
+  // Verträge mit Beginn in der Zukunft zählen erst ab Vertragsbeginn zu den Kosten
+  const isFuture = (c) => { const d = parseISO(c.start); return !!d && d > today(); };
+  const monthlyNow = (c) => isFuture(c) ? 0 : monthly(c);
 
   // ---------- Speicher ----------
   const store = {
@@ -820,7 +824,8 @@ Mit freundlichen Grüßen
     const active = state.contracts.filter(isActive);
     const all = state.contracts;
     if (!all.length) return (state.oldLocal ? `<div class="notice">Auf diesem Gerät sind noch <strong>${state.oldLocal.contracts.length} Verträge</strong> aus der vorherigen Version gespeichert. <button class="btn small primary" data-act="migrate">In die Cloud übernehmen</button> <button class="btn small" data-act="migrate-skip">Nicht übernehmen</button></div>` : "") + emptyState();
-    const totalM = active.reduce((s, c) => s + monthly(c), 0);
+    const totalM = active.reduce((s, c) => s + monthlyNow(c), 0);
+    const fut = active.filter(isFuture).sort((a, b) => String(a.start).localeCompare(String(b.start))), futM = fut.reduce((s, c) => s + monthly(c), 0);
     const withS = active.map(c => ({ c, s: schedule(c) })).map(x => ({ ...x, u: urgency(x.s) }));
     const upcoming = withS.filter(x => x.s.deadline).sort((a, b) => a.s.deadline - b.s.deadline);
     const urgent = upcoming.filter(x => x.u && x.u.days <= 30).length;
@@ -829,7 +834,7 @@ Mit freundlichen Grüßen
 
     // Kategorien
     const cats = {};
-    for (const c of active) { const k = c.category || "Sonstiges"; (cats[k] ||= { m: 0, n: 0, subs: {} }); cats[k].m += monthly(c); cats[k].n++; if (c.sub) cats[k].subs[c.sub] = (cats[k].subs[c.sub] || 0) + 1; }
+    for (const c of active) { const k = c.category || "Sonstiges"; (cats[k] ||= { m: 0, n: 0, subs: {} }); cats[k].m += monthlyNow(c); cats[k].n++; if (isFuture(c)) cats[k].f = (cats[k].f || 0) + 1; if (c.sub) cats[k].subs[c.sub] = (cats[k].subs[c.sub] || 0) + 1; }
     for (const k of CATEGORIES) if (!cats[k] && k !== "Sonstiges") cats[k] = { m: 0, n: 0, subs: {} };
     const catRows = orderCats(Object.keys(cats), (a, b) => (cats[b].m - cats[a].m) || (cats[b].n - cats[a].n) || (CATEGORIES.indexOf(a) - CATEGORIES.indexOf(b))).map(k => [k, cats[k]]);
     const max = Math.max(1, ...catRows.map(r => r[1].m));
@@ -843,7 +848,7 @@ Mit freundlichen Grüßen
       ${needBackup && all.length ? `<div class="notice" style="background:var(--surface-2)">${lb ? "Ihre letzte Sicherungsdatei ist über 30 Tage alt." : "Sie haben noch keine Sicherungsdatei erstellt."} Sie hilft, falls Sie Passwort und Wiederherstellungscode verlieren. <a href="#absender">Jetzt sichern</a></div>` : ""}
       ${examples ? `<div class="notice" style="background:var(--surface-2)">Die Einträge mit dem Hinweis <strong>Beispiel</strong> sind Beispieldaten zum Ausprobieren. <button class="btn small" data-act="clear-examples" style="margin-left:6px">Beispiele löschen</button></div>` : ""}
       <div class="stats">
-        <div class="stat"><div class="label">Fixkosten pro Monat${active.some(c => sharePct(c) < 100) ? " (Ihr Anteil)" : ""}</div><div class="value">${esc(eur.format(totalM))}</div><div class="hint">${active.length} aktive Verträge</div></div>
+        <div class="stat"><div class="label">Fixkosten pro Monat${active.some(c => sharePct(c) < 100) ? " (Ihr Anteil)" : ""}</div><div class="value">${esc(eur.format(totalM))}</div><div class="hint">${active.length - fut.length} laufende${active.length - fut.length === 1 ? "r Vertrag" : " Verträge"}${fut.length ? `<br>+ ${esc(eur.format(futM))} ab ${esc(fmtDate(parseISO(fut[0].start)))}${fut.length > 1 ? ` (${fut.length} Verträge beginnen später)` : ""}` : ""}</div></div>
         <div class="stat"><div class="label">Pro Jahr</div><div class="value">${esc(eur.format(totalM * 12))}</div><div class="hint">alle Zahlungsweisen umgerechnet</div></div>
         <div class="stat"><div class="label">Fristen in 30 Tagen</div><div class="value" style="color:${urgent ? "var(--crit)" : "inherit"}">${urgent}</div><div class="hint">${soon} in den nächsten 90 Tagen</div></div>
         <div class="stat"><div class="label">Gekündigt</div><div class="value">${cancelled}</div><div class="hint">laufen noch bis Vertragsende</div></div>
@@ -883,7 +888,7 @@ Mit freundlichen Grüßen
               <span class="name"><span class="dot" style="background:${catColor(k)}"></span><span class="t">${esc(k)}</span></span>
               <span class="amt">${esc(eur.format(r.m))}</span>
               <span class="track"><span class="fill" style="display:block;width:${(r.m / max * 100).toFixed(1)}%;background:${catColor(k)}"></span></span>
-              <span class="meta">${r.n ? `${r.n} Vertr${r.n === 1 ? "ag" : "äge"} · ${totalM ? Math.round(r.m / totalM * 100) : 0} % der Fixkosten${Object.keys(r.subs).length ? " · " + Object.entries(r.subs).map(([n, x]) => `${x}× ${n}`).join(", ") : ""}` : "Noch keine Verträge · Klicken, um einen hinzuzufügen"}</span>
+              <span class="meta">${r.n ? `${r.n} Vertr${r.n === 1 ? "ag" : "äge"} · ${totalM ? Math.round(r.m / totalM * 100) : 0} % der Fixkosten${r.f ? ` · ${r.f} beginnt später` : ""}${Object.keys(r.subs).length ? " · " + Object.entries(r.subs).map(([n, x]) => `${x}× ${n}`).join(", ") : ""}` : "Noch keine Verträge · Klicken, um einen hinzuzufügen"}</span>
             </button></div>`).join("") || `<p class="sub">Noch keine aktiven Verträge.</p>`}</div>
         </section>`;
   }
@@ -912,7 +917,7 @@ Mit freundlichen Grüßen
     for (const c of state.contracts) if (state.showEnded || c.status !== "beendet") { const k = c.category || "Sonstiges"; counts[k] = (counts[k] || 0) + 1; }
     const catsShown = orderCats([...new Set([...CATEGORIES.filter(c => counts[c] || c !== "Sonstiges"), ...Object.keys(counts)])], (a, b) => 0);
     const list = filteredContracts();
-    const sumM = list.filter(x => isActive(x.c)).reduce((s, x) => s + monthly(x.c), 0);
+    const sumM = list.filter(x => isActive(x.c)).reduce((s, x) => s + monthlyNow(x.c), 0);
     return `
       <div class="section-head">
         <div><h2>${state.cat ? esc(state.cat) : "Alle Verträge"}</h2><p class="sub">${list.length} angezeigt · ${esc(eur.format(sumM))} pro Monat aktiv${state.cat && state.contracts.some(c => (c.category || "Sonstiges") === state.cat) && state.renameCat !== state.cat ? ` · <button type="button" class="linkbtn" data-act="cat-rename">Kategorie umbenennen</button>` : ""}</p>
@@ -953,9 +958,9 @@ Mit freundlichen Grüßen
     return `<article class="card ${isActive(c) ? "" : "cancelled"}" style="--cat:${catColor(c.category)}">
       <div class="row1">
         <div><h3>${esc(c.name)}</h3><div class="prov">${esc(c.provider)} · ${esc(c.category || "Sonstiges")}${c.sub ? " · " + esc(c.sub) : ""}</div></div>
-        <div class="price"><div class="big">${esc(eur.format(myCost(c)))}</div><div class="per">${esc(INTERVAL_LABEL[c.interval] || "monatlich")}</div>${sharePct(c) < 100 ? `<div class="per">Ihr Anteil ${esc(String(sharePct(c)).replace(".", ","))} % von ${esc(eur.format(Number(c.cost) || 0))}</div>` : ""}</div>
+        <div class="price"><div class="big">${esc(eur.format(myCost(c)))}</div><div class="per">${esc(INTERVAL_LABEL[c.interval] || "monatlich")}</div>${isFuture(c) && isActive(c) ? `<div class="per">zählt erst ab Beginn</div>` : ""}${sharePct(c) < 100 ? `<div class="per">Ihr Anteil ${esc(String(sharePct(c)).replace(".", ","))} % von ${esc(eur.format(Number(c.cost) || 0))}</div>` : ""}</div>
       </div>
-      <div class="tags">${statusPill}${s.inMinTerm && isActive(c) ? `<span class="pill neutral">Mindestlaufzeit</span>` : ""}${c.example ? `<span class="pill example">Beispiel</span>` : ""}${(() => { const n = state.photos.filter(p => p.contractId === c.id).length; return n ? `<span class="pill neutral">📷 ${n}</span>` : ""; })()}</div>
+      <div class="tags">${isFuture(c) && isActive(c) ? `<span class="pill future">beginnt am ${esc(fmtDate(parseISO(c.start)))}</span>` : ""}${statusPill}${s.inMinTerm && isActive(c) ? `<span class="pill neutral">Mindestlaufzeit</span>` : ""}${c.example ? `<span class="pill example">Beispiel</span>` : ""}${(() => { const n = state.photos.filter(p => p.contractId === c.id).length; return n ? `<span class="pill neutral">📷 ${n}</span>` : ""; })()}</div>
       <dl class="kv">
         ${isActive(c) ? `<dt>Kündigen bis</dt><dd>${esc(fmtDate(s.deadline))}</dd><dt>Nächstes Ende</dt><dd>${esc(fmtDate(s.end))}</dd>` : `<dt>Vertragsende</dt><dd>${esc(fmtDate(s.end))}</dd>`}
         <dt>Kündigungsfrist</dt><dd>${esc(notice)}</dd>
