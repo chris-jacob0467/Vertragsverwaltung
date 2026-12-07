@@ -130,6 +130,15 @@ main { padding-block: 24px 64px; }
 body.is-dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; }
 .panel-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px 12px; margin-bottom: 12px; }
 .panel-head h3 { margin: 0; }
+.blocks { display: grid; gap: 16px; }
+.linkbtn { background: none; border: none; padding: 0; color: var(--ink); text-decoration: underline; font: inherit; cursor: pointer; }
+.rename-form { display: grid; gap: 6px; margin-top: 10px; max-width: 520px; }
+.rename-form input { flex: 1; min-width: 160px; }
+.block-head { display: flex; align-items: center; gap: 6px; margin: -6px 0 10px -8px; }
+.block-head h3 { margin: 0; flex: 1; min-width: 0; }
+.bgrip { min-height: 40px; width: 36px; }
+.bgrip svg { transform: rotate(90deg); }
+.block.dragging { box-shadow: 0 14px 34px rgba(0,0,0,.22); outline: 2px solid var(--accent, #e2a316); position: relative; z-index: 2; }
 .drag-hint { font-size: .78rem; color: var(--muted); margin: -4px 0 10px; }
 .dot { width: 10px; height: 10px; border-radius: 2px; flex: none; }
 
@@ -565,7 +574,7 @@ Mit freundlichen Grüßen
   const state = {
     contracts: [], templates: [], profile: {}, photos: [],
     view: "uebersicht", cat: null, q: "", sort: "deadline", showEnded: false,
-    loaded: false, editing: null, editingTpl: null, letterFor: null, catOrder: [], dragging: false
+    loaded: false, editing: null, editingTpl: null, letterFor: null, catOrder: [], panelOrder: [], dragging: false
   };
   let canWrite = true;
   const OLD_KEY = "vertragsordner.v1", BACKUP_KEY = "vertragsordner.lastBackup";
@@ -750,7 +759,11 @@ Mit freundlichen Grüßen
     async saveProfile(data) { state.profile = data; render(); await putItem("profile", "me", data); },
     async savePhoto(p) { const { id, ...d } = p; upsert(state.photos, id, d); render(); await putItem("photo", id, d); },
     async deletePhoto(id) { state.photos = state.photos.filter(x => x.id !== id); render(); delItem("photo", id); },
-    async saveLayout(data) { state.catOrder = data.catOrder || []; render(); await putItem("layout", "order", { catOrder: state.catOrder }); }
+    async saveLayout(data) {
+      if ("catOrder" in data) state.catOrder = data.catOrder || [];
+      if ("panelOrder" in data) state.panelOrder = data.panelOrder || [];
+      render(); await putItem("layout", "order", { catOrder: state.catOrder, panelOrder: state.panelOrder });
+    }
   };
   const newId = () => "v" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   function failMsg(e) {
@@ -803,6 +816,7 @@ Mit freundlichen Grüßen
     const catRows = orderCats(Object.keys(cats), (a, b) => (cats[b].m - cats[a].m) || (cats[b].n - cats[a].n) || (CATEGORIES.indexOf(a) - CATEGORIES.indexOf(b))).map(k => [k, cats[k]]);
     const max = Math.max(1, ...catRows.map(r => r[1].m));
 
+    const blocks = { cats: blockCats(catRows, max, totalM), deadlines: blockDeadlines(upcoming) };
     const examples = all.some(c => c.example);
     const lb = state.lastBackup ? new Date(state.lastBackup) : null;
     const needBackup = !lb || (Date.now() - lb.getTime()) > 30 * 86400000;
@@ -816,9 +830,15 @@ Mit freundlichen Grüßen
         <div class="stat"><div class="label">Fristen in 30 Tagen</div><div class="value" style="color:${urgent ? "var(--crit)" : "inherit"}">${urgent}</div><div class="hint">${soon} in den nächsten 90 Tagen</div></div>
         <div class="stat"><div class="label">Gekündigt</div><div class="value">${cancelled}</div><div class="hint">laufen noch bis Vertragsende</div></div>
       </div>
-      <div class="grid2">
-        <section class="panel">
-          <h3>Nächste Kündigungsfristen</h3>
+      <div class="blocks" id="blockSort">${orderBlocks().map(b => blocks[b]).join("")}</div>`;
+    }
+    const BLOCKS = ["cats", "deadlines"];
+    function orderBlocks() { const o = (state.panelOrder || []).filter(b => BLOCKS.includes(b)); return [...o, ...BLOCKS.filter(b => !o.includes(b))]; }
+    const bgrip = (b, name) => `<button type="button" class="grip bgrip" data-block="${b}" aria-label="Bereich ${esc(name)} verschieben (Pfeiltasten hoch/runter)" title="Bereich nach oben oder unten ziehen"><svg viewBox="0 0 12 18" aria-hidden="true"><circle cx="3" cy="3" r="1.6"/><circle cx="9" cy="3" r="1.6"/><circle cx="3" cy="9" r="1.6"/><circle cx="9" cy="9" r="1.6"/><circle cx="3" cy="15" r="1.6"/><circle cx="9" cy="15" r="1.6"/></svg></button>`;
+    function blockDeadlines(upcoming) {
+      return `
+        <section class="panel block" data-block="deadlines">
+          <div class="block-head">${bgrip("deadlines", "Kündigungsfristen")}<h3>Nächste Kündigungsfristen</h3></div>
           ${upcoming.length ? `<div class="deadlines">${upcoming.slice(0, 7).map(({ c, s, u }) => `
             <div class="dl">
               <div class="cal" aria-hidden="true"><div class="m">${esc(fmtMonth(s.deadline))}</div><div class="d">${s.deadline.getDate()}</div></div>
@@ -831,9 +851,12 @@ Mit freundlichen Grüßen
                 <button class="btn small" data-act="letter" data-id="${esc(c.id)}">Kündigen</button>
               </div>
             </div>`).join("")}</div>` : `<p class="sub">Keine Fristen berechenbar. Tragen Sie Vertragsbeginn und Laufzeit ein.</p>`}
-        </section>
-        <section class="panel">
-          <div class="panel-head"><h3>Kosten nach Kategorie <span class="sub" style="font-family:var(--font-body);font-weight:400">pro Monat</span></h3>${state.catOrder.length ? `<button class="btn small" data-act="reset-order">Reihenfolge zurücksetzen</button>` : ""}</div>
+        </section>`;
+    }
+    function blockCats(catRows, max, totalM) {
+      return `
+        <section class="panel block" data-block="cats">
+          <div class="panel-head block-head">${bgrip("cats", "Kosten nach Kategorie")}<h3>Kosten nach Kategorie <span class="sub" style="font-family:var(--font-body);font-weight:400">pro Monat</span></h3>${state.catOrder.length ? `<button class="btn small" data-act="reset-order">Reihenfolge zurücksetzen</button>` : ""}</div>
           <p class="drag-hint">Am Griff <svg viewBox="0 0 12 18" width="8" height="12" style="fill:currentColor;vertical-align:-1px" aria-hidden="true"><circle cx="3" cy="3" r="1.6"/><circle cx="9" cy="3" r="1.6"/><circle cx="3" cy="9" r="1.6"/><circle cx="9" cy="9" r="1.6"/><circle cx="3" cy="15" r="1.6"/><circle cx="9" cy="15" r="1.6"/></svg> ziehen, um die Reihenfolge zu ändern.</p>
           <div class="catbars sortable" id="catSort">${catRows.map(([k, r]) => `
             <div class="catrow" data-cat="${esc(k)}">
@@ -844,8 +867,7 @@ Mit freundlichen Grüßen
               <span class="track"><span class="fill" style="display:block;width:${(r.m / max * 100).toFixed(1)}%;background:${catColor(k)}"></span></span>
               <span class="meta">${r.n ? `${r.n} Vertr${r.n === 1 ? "ag" : "äge"} · ${totalM ? Math.round(r.m / totalM * 100) : 0} % der Fixkosten${Object.keys(r.subs).length ? " · " + Object.entries(r.subs).map(([n, x]) => `${x}× ${n}`).join(", ") : ""}` : "Noch keine Verträge · Klicken, um einen hinzuzufügen"}</span>
             </button></div>`).join("") || `<p class="sub">Noch keine aktiven Verträge.</p>`}</div>
-        </section>
-      </div>`;
+        </section>`;
   }
 
   function emptyState() {
@@ -875,7 +897,11 @@ Mit freundlichen Grüßen
     const sumM = list.filter(x => isActive(x.c)).reduce((s, x) => s + monthly(x.c), 0);
     return `
       <div class="section-head">
-        <div><h2>${state.cat ? esc(state.cat) : "Alle Verträge"}</h2><p class="sub">${list.length} angezeigt · ${esc(eur.format(sumM))} pro Monat aktiv</p></div>
+        <div><h2>${state.cat ? esc(state.cat) : "Alle Verträge"}</h2><p class="sub">${list.length} angezeigt · ${esc(eur.format(sumM))} pro Monat aktiv${state.cat && state.contracts.some(c => (c.category || "Sonstiges") === state.cat) && state.renameCat !== state.cat ? ` · <button type="button" class="linkbtn" data-act="cat-rename">Kategorie umbenennen</button>` : ""}</p>
+          ${state.cat && state.renameCat === state.cat ? `<form id="formRename" class="rename-form">
+            <label for="rn_name" class="sub">Neuer Name für „${esc(state.cat)}“ – oder eine vorhandene Kategorie, um die Verträge dorthin zu verschieben</label>
+            <span style="display:flex;gap:6px;flex-wrap:wrap"><input id="rn_name" value="${esc(state.cat)}" autocomplete="off" required>
+            <button class="btn small primary" type="submit">Umbenennen</button><button type="button" class="btn small" data-act="cat-rename-cancel">Abbrechen</button></span></form>` : ""}</div>
         <span style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="scan-new">Police scannen</button><button class="btn primary" data-act="new-contract" ${canWrite ? "" : "disabled"}>+ Vertrag hinzufügen</button></span>
       </div>
       <div class="toolbar">
@@ -1849,6 +1875,8 @@ Mit freundlichen Grüßen
     else if (act === "acct-delete") { state.acctMode = "delete"; render(); }
     else if (act === "acct-cancel") { state.acctMode = null; render(); }
     else if (act === "logout") { await logout(); }
+    else if (act === "cat-rename") { state.renameCat = state.cat; render(); const i = $("#rn_name"); if (i) { i.focus(); i.select(); } }
+    else if (act === "cat-rename-cancel") { state.renameCat = null; render(); }
     else if (act === "reset-order") { try { await store.saveLayout({ catOrder: [] }); toast("Standard-Reihenfolge wiederhergestellt"); } catch (err) { toast(failMsg(err)); } }
     else if (act === "goto-cat") { state.cat = b.dataset.cat; location.hash = "vertraege"; }
     else if (act === "clear-examples") {
@@ -1889,6 +1917,29 @@ Mit freundlichen Grüßen
   document.addEventListener("submit", async (e) => {
     if (e.target.id === "formPw") { e.preventDefault(); await changePassword(); return; }
     if (e.target.id === "formDel") { e.preventDefault(); await deleteAccount(); return; }
+    if (e.target.id === "formRename") {
+      e.preventDefault();
+      const old = state.renameCat, raw = $("#rn_name").value.trim();
+      if (!old || !raw) return;
+      const neu = matchCat(raw) || raw;
+      state.renameCat = null;
+      if (neu === old) { render(); return; }
+      try {
+        const list = state.contracts.filter(c => (c.category || "Sonstiges") === old);
+        for (const c of list) {
+          const { id, ...d } = c; d.category = neu;
+          if (!(SUBCATS[neu] || []).includes(d.sub)) d.sub = "";
+          await store.saveContract(id, d);
+        }
+        if (state.catOrder.includes(old)) {
+          const o = state.catOrder.includes(neu) ? state.catOrder.filter(k => k !== old) : state.catOrder.map(k => k === old ? neu : k);
+          await store.saveLayout({ catOrder: o });
+        }
+        state.cat = neu; render();
+        toast(`${list.length} Vertr${list.length === 1 ? "ag" : "äge"} nach „${neu}“ verschoben`);
+      } catch (err) { toast(failMsg(err)); }
+      return;
+    }
     if (e.target.id !== "formProfile") return;
     e.preventDefault();
     const data = Object.fromEntries([...new FormData(e.target)].map(([k, v]) => [k, String(v).trim()]));
@@ -1898,36 +1949,65 @@ Mit freundlichen Grüßen
   // ---------- Kategorien per Drag & Drop sortieren ----------
   let drag = null;
   const currentOrder = () => [...document.querySelectorAll("#catSort .catrow")].map(r => r.dataset.cat);
+  const currentBlocks = () => [...document.querySelectorAll("#blockSort > .block")].map(r => r.dataset.block);
   async function saveOrder(order) {
     state.catOrder = order;
     try { await store.saveLayout({ catOrder: order }); } catch (err) { toast(failMsg(err)); }
   }
+  async function saveBlocks(order) {
+    state.panelOrder = order;
+    try { await store.saveLayout({ panelOrder: order }); } catch (err) { toast(failMsg(err)); }
+  }
   document.addEventListener("pointerdown", (e) => {
-    const g = e.target.closest("#catSort .grip"); if (!g || (e.pointerType === "mouse" && e.button !== 0)) return;
+    const g = e.target.closest("#catSort .grip, #blockSort .bgrip"); if (!g || (e.pointerType === "mouse" && e.button !== 0)) return;
     e.preventDefault();
-    const row = g.closest(".catrow");
-    drag = { row, list: row.parentElement, id: e.pointerId, start: currentOrder().join("|") };
+    const isBlock = g.classList.contains("bgrip");
+    const row = g.closest(isBlock ? ".block" : ".catrow");
+    drag = { row, list: row.parentElement, id: e.pointerId, isBlock, sel: isBlock ? ":scope > .block" : ".catrow", start: (isBlock ? currentBlocks() : currentOrder()).join("|") };
     row.classList.add("dragging"); document.body.classList.add("is-dragging");
-    state.dragging = true;
+    state.dragging = true; drag.lastY = e.clientY;
+    requestAnimationFrame(autoScroll);
   });
+  function placeDrag() {
+    const rows = [...drag.list.querySelectorAll(drag.sel)].filter(r => r !== drag.row);
+    let before = null;
+    for (const r of rows) { const b = r.getBoundingClientRect(), th = drag.isBlock ? Math.min(b.height / 2, 90) : b.height / 2; if (drag.lastY < b.top + th) { before = r; break; } }
+    if (drag.row.nextElementSibling !== before || (before === null && drag.list.lastElementChild !== drag.row)) drag.list.insertBefore(drag.row, before);
+  }
+  // Beim Ziehen an den Bildschirmrand scrollt die Seite mit
+  function autoScroll() {
+    if (!drag) return;
+    const y = drag.lastY, edge = 80, H = window.innerHeight;
+    let dy = 0;
+    if (y < edge) dy = -Math.ceil((edge - y) / 3); else if (y > H - edge) dy = Math.ceil((y - (H - edge)) / 3);
+    if (dy) { window.scrollBy(0, dy); placeDrag(); }
+    requestAnimationFrame(autoScroll);
+  }
   document.addEventListener("pointermove", (e) => {
     if (!drag || e.pointerId !== drag.id) return;
     e.preventDefault();
-    const rows = [...drag.list.querySelectorAll(".catrow")].filter(r => r !== drag.row);
-    let before = null;
-    for (const r of rows) { const b = r.getBoundingClientRect(); if (e.clientY < b.top + b.height / 2) { before = r; break; } }
-    if (drag.row.nextElementSibling !== before || (before === null && drag.list.lastElementChild !== drag.row)) drag.list.insertBefore(drag.row, before);
+    drag.lastY = e.clientY; placeDrag();
   }, { passive: false });
   function endDrag(e) {
     if (!drag || (e && e.pointerId !== drag.id)) return;
     drag.row.classList.remove("dragging"); document.body.classList.remove("is-dragging");
-    const order = currentOrder(), changed = order.join("|") !== drag.start;
+    const isBlock = drag.isBlock, order = isBlock ? currentBlocks() : currentOrder(), changed = order.join("|") !== drag.start;
     drag = null; state.dragging = false;
-    if (changed) saveOrder(order).then(render); else render();
+    if (changed) (isBlock ? saveBlocks(order) : saveOrder(order)).then(render); else render();
   }
   document.addEventListener("pointerup", endDrag);
   document.addEventListener("pointercancel", endDrag);
   document.addEventListener("keydown", (e) => {
+    const bg = e.target.closest && e.target.closest("#blockSort .bgrip");
+    if (bg && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+      e.preventDefault();
+      const order = currentBlocks(), i = order.indexOf(bg.dataset.block), j = i + (e.key === "ArrowUp" ? -1 : 1);
+      if (j < 0 || j >= order.length) return;
+      [order[i], order[j]] = [order[j], order[i]];
+      const b = bg.dataset.block;
+      saveBlocks(order).then(() => { render(); const n = document.querySelector(`#blockSort .bgrip[data-block="${b}"]`); if (n) n.focus(); });
+      return;
+    }
     const g = e.target.closest && e.target.closest("#catSort .grip");
     if (!g || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
     e.preventDefault();
@@ -1952,7 +2032,7 @@ Mit freundlichen Grüßen
         for (const t of p.templates) { const { id, ...d } = t; upsert(state.templates, id, d); await putItem("template", id, d); }
         for (const ph of (p.photos || [])) { const { id, ...d } = ph; upsert(state.photos, id, d); await putItem("photo", id, d); }
         if ((!state.profile || !state.profile.name) && p.profile && Object.keys(p.profile).length) { state.profile = p.profile; await putItem("profile", "me", p.profile); }
-        if (!state.catOrder.length && p.catOrder.length) { state.catOrder = p.catOrder; await putItem("layout", "order", { catOrder: p.catOrder }); }
+        if (!state.catOrder.length && p.catOrder.length) { state.catOrder = p.catOrder; await putItem("layout", "order", { catOrder: p.catOrder, panelOrder: state.panelOrder }); }
       }
       toast(`${p.contracts.length} Verträge importiert`); location.hash = "uebersicht"; render();
     } catch (err) { writeFailed(err); }
@@ -2071,7 +2151,7 @@ Mit freundlichen Grüßen
     const timer = setTimeout(() => { if (!state.loaded) { state.loaded = true; setNotice("Die Cloud ist gerade nicht erreichbar. Änderungen werden gespeichert und später abgeglichen."); render(); } }, 10000);
     unsubItems = itemsCol().onSnapshot(async (snap) => {
       const seq = ++snapSeq;
-      const out = { contracts: [], templates: [], profile: {}, catOrder: [], photos: [] }, ids = new Map(); let bad = 0;
+      const out = { contracts: [], templates: [], profile: {}, catOrder: [], panelOrder: [], photos: [] }, ids = new Map(); let bad = 0;
       await Promise.all(snap.docs.map(async (d) => {
         try {
           const o = await openItem(d.data());
@@ -2080,7 +2160,7 @@ Mit freundlichen Grüßen
           else if (o.kind === "template") out.templates.push({ ...o.data, id: o.id });
           else if (o.kind === "photo") out.photos.push({ ...o.data, id: o.id });
           else if (o.kind === "profile") out.profile = o.data || {};
-          else if (o.kind === "layout") out.catOrder = (o.data && Array.isArray(o.data.catOrder)) ? o.data.catOrder.map(String) : [];
+          else if (o.kind === "layout") { out.catOrder = (o.data && Array.isArray(o.data.catOrder)) ? o.data.catOrder.map(String) : []; out.panelOrder = (o.data && Array.isArray(o.data.panelOrder)) ? o.data.panelOrder.map(String) : []; }
         } catch { bad++; }
       }));
       if (seq !== snapSeq) return;
