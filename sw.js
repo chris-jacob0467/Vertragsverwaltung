@@ -1,27 +1,31 @@
-const CACHE = "vertragsordner-v12";
-const ASSETS = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
+const CACHE = "vertragsordner-v13";
+const ASSETS = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png",
+  "./vendor/firebase/firebase-app-compat.js", "./vendor/firebase/firebase-auth-compat.js", "./vendor/firebase/firebase-firestore-compat.js"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== "vertragsordner-vendor").map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener("fetch", (e) => {
   const req = e.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
+  if (url.origin !== location.origin) return;
   // App-Seite: zuerst aus dem Netz (damit Updates ankommen), sonst aus dem Speicher
   if (req.mode === "navigate") {
     e.respondWith(fetch(req).then((res) => { const copy = res.clone(); caches.open(CACHE).then((c) => c.put("./index.html", copy)); return res; })
       .catch(() => caches.match("./index.html")));
     return;
   }
-  // Schriften und eigene Dateien: aus dem Speicher, im Hintergrund aktualisieren
-  const sdk = url.hostname === "www.gstatic.com" && url.pathname.startsWith("/firebasejs/");
-  if (url.origin === location.origin || sdk || url.hostname === "fonts.googleapis.com" || url.hostname === "fonts.gstatic.com") {
-    e.respondWith(caches.match(req).then((hit) => {
-      const net = fetch(req).then((res) => { if (res && (res.ok || res.type === "opaque")) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); } return res; }).catch(() => hit);
-      return hit || net;
-    }));
+  // Große Programmteile (Texterkennung, PDF, Schriften): einmal laden, dann aus dem Speicher
+  if (url.pathname.includes("/vendor/") && !url.pathname.includes("/vendor/firebase/")) {
+    e.respondWith(caches.open("vertragsordner-vendor").then((c) => c.match(req).then((hit) => hit || fetch(req).then((res) => { if (res.ok) c.put(req, res.clone()); return res; }))));
+    return;
   }
+  // Eigene Dateien: aus dem Speicher, im Hintergrund aktualisieren
+  e.respondWith(caches.match(req).then((hit) => {
+    const net = fetch(req).then((res) => { if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); } return res; }).catch(() => hit);
+    return hit || net;
+  }));
 });

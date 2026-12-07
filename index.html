@@ -12,9 +12,14 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icon-192.png">
 <title>Vertragsordner</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
+/* Schriften liegen in der App selbst (keine Verbindung zu Google Fonts) */
+@font-face { font-family: "Bricolage Grotesque"; font-style: normal; font-weight: 200 800; font-display: swap; src: url(vendor/fonts/bricolage-grotesque-latin-opsz-normal.woff2) format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-style: normal; font-weight: 400; font-display: swap; src: url(vendor/fonts/ibm-plex-sans-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-style: normal; font-weight: 500; font-display: swap; src: url(vendor/fonts/ibm-plex-sans-latin-500-normal.woff2) format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-style: normal; font-weight: 600; font-display: swap; src: url(vendor/fonts/ibm-plex-sans-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url(vendor/fonts/ibm-plex-mono-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 500; font-display: swap; src: url(vendor/fonts/ibm-plex-mono-latin-500-normal.woff2) format("woff2"); }
 /* Layout: Aktenordner – Kopfzeile mit Registerreitern, darunter eine Spalte mit Karten; Kategorien als farbige Register-Tabs */
 :root {
   --bg: #f3f5f8;
@@ -282,9 +287,9 @@ legend { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-
 #scanText pre { white-space: pre-wrap; font-size: .75rem; max-height: 200px; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin: 8px 0 0; }
 .lock-badge { display: inline-flex; align-items: center; gap: 6px; font-size: .78rem; color: var(--ok); background: var(--ok-bg); border-radius: 999px; padding: 2px 10px; font-weight: 600; }
 </style>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="vendor/firebase/firebase-app-compat.js"></script>
+<script src="vendor/firebase/firebase-auth-compat.js"></script>
+<script src="vendor/firebase/firebase-firestore-compat.js"></script>
 </head>
 <body>
 
@@ -1281,9 +1286,11 @@ Mit freundlichen Grüßen
   });
 
   // ---------- Police scannen: Texterkennung auf dem Gerät ----------
-  const TESS_URL = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
-  const PDF_URL = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
-  const PDF_WORKER = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  // Alle Programmteile liegen in der App selbst (keine Verbindung zu fremden Servern außer Firebase)
+  const abs = (p) => new URL(p, location.href).href;
+  const TESS_URL = abs("vendor/tesseract/tesseract.min.js");
+  const PDF_URL = abs("vendor/pdfjs/pdf.min.js");
+  const PDF_WORKER = abs("vendor/pdfjs/pdf.worker.min.js");
   let ocrWorker = null;
   const loadScript = (src) => new Promise((res, rej) => {
     if (document.querySelector(`script[data-src="${src}"]`)) return res();
@@ -1297,6 +1304,7 @@ Mit freundlichen Grüßen
     statusSink("Texterkennung wird geladen … (nur beim ersten Mal, einige MB)");
     await loadScript(TESS_URL);
     ocrWorker = await Tesseract.createWorker("deu", 1, {
+      workerPath: abs("vendor/tesseract/worker.min.js"), corePath: abs("vendor/tesseract/core/"), langPath: abs("vendor/tesseract/lang"),
       logger: (m) => { if (m.status === "recognizing text") statusSink(`Text wird erkannt … ${Math.round((m.progress || 0) * 100)} %`); }
     });
     return ocrWorker;
