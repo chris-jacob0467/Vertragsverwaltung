@@ -217,6 +217,12 @@ dialog::backdrop { background: rgba(15,20,28,.5); }
 .pick-line[aria-pressed="true"] { background: var(--warn-bg); border-color: var(--accent); }
 .pick-line .hint { font-family: var(--font-mono); font-size: .78rem; color: var(--ok); white-space: nowrap; }
 .crop-wrap { position: relative; display: grid; place-items: center; background: var(--surface-2); border-radius: 10px; padding: 6px; }
+.photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+.photos .thumb { padding: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; aspect-ratio: 1; background: var(--surface-2); cursor: pointer; }
+.photos .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photo-add { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+#editCanvas { display: block; touch-action: none; border-radius: 4px; }
+#viewImg { display: block; max-width: 100%; max-height: 65vh; margin: 0 auto; border-radius: 6px; }
 #cropCanvas { display: block; width: 100%; height: auto; max-height: 62vh; object-fit: contain; touch-action: none; cursor: crosshair; border-radius: 4px; }
 .crop-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .crop-actions .btn { flex: 1 1 auto; justify-content: center; }
@@ -348,6 +354,12 @@ legend { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-
         </div>
       </fieldset>
       <div class="field"><label for="f_notes">Notizen</label><textarea id="f_notes" name="notes" rows="2"></textarea></div>
+      <div class="field">
+        <label>Fotos</label>
+        <div id="photoList" class="photos" hidden></div>
+        <div class="photo-add"><label class="btn" for="photoFile">📷 Foto hinzufügen</label><span class="help" id="photoHint">Foto aufnehmen oder auswählen, Ausschnitt festlegen, fertig. Fotos werden verschlüsselt gespeichert.</span></div>
+        <input type="file" id="photoFile" class="vh" accept="image/*">
+      </div>
       <div id="delConfirm" class="confirm" hidden><span>Diesen Vertrag endgültig löschen?</span><span style="display:flex;gap:6px"><button type="button" class="btn small" id="delNo">Abbrechen</button><button type="button" class="btn small danger" id="delYes">Löschen</button></span></div>
     </div>
     <div class="dlg-foot">
@@ -358,8 +370,28 @@ legend { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-
   </form>
 </dialog>
 
+<!-- Foto zuschneiden -->
+<dialog id="dlgPhoto" aria-labelledby="photoTitle" data-no-backdrop>
+  <div class="dlg-head"><h2 id="photoTitle">Ausschnitt wählen</h2><button type="button" class="btn small" data-close>Abbrechen</button></div>
+  <div class="dlg-body">
+    <p class="sub" style="margin:0">Ziehen Sie die <strong>Ecken oder Kanten</strong> des Rahmens auf den gewünschten Ausschnitt. Innen ziehen verschiebt den Rahmen.</p>
+    <div class="crop-wrap" id="editWrap"><canvas id="editCanvas" aria-label="Foto mit Ausschnittsrahmen"></canvas></div>
+    <div class="crop-actions"><button type="button" class="btn" id="photoRotate">↻ Drehen</button><button type="button" class="btn" id="photoFull">Ganzes Foto</button></div>
+    <div class="field"><label for="photoCaption">Beschriftung (optional)</label><input id="photoCaption" placeholder="z. B. Versicherungskarte"></div>
+  </div>
+  <div class="dlg-foot"><button type="button" class="btn" data-close>Abbrechen</button><button type="button" class="btn primary" id="photoSave">Ausschnitt speichern</button></div>
+</dialog>
+<!-- Foto ansehen -->
+<dialog id="dlgView" aria-labelledby="viewTitle">
+  <div class="dlg-head"><h2 id="viewTitle">Foto</h2><button type="button" class="btn small" data-close>Schließen</button></div>
+  <div class="dlg-body"><img id="viewImg" alt="">
+    <div id="viewConfirm" class="confirm" hidden><span>Dieses Foto löschen?</span><span style="display:flex;gap:6px"><button type="button" class="btn small" id="viewNo">Abbrechen</button><button type="button" class="btn small danger" id="viewYes">Löschen</button></span></div>
+  </div>
+  <div class="dlg-foot"><button type="button" class="btn danger" id="viewDelete" style="margin-right:auto">Löschen</button><button type="button" class="btn" id="viewShare">Teilen / Sichern</button></div>
+</dialog>
+
 <!-- Text aus Foto für ein Feld wählen -->
-<dialog id="dlgPick" aria-labelledby="pickTitle">
+<dialog id="dlgPick" aria-labelledby="pickTitle" data-no-backdrop>
   <div class="dlg-head"><h2 id="pickTitle">Aus Foto übernehmen</h2><button type="button" class="btn small" data-close>Schließen</button></div>
   <div class="dlg-body">
     <div id="pickStatus" class="info" role="status" hidden></div>
@@ -514,7 +546,7 @@ Mit freundlichen Grüßen
 
   // ---------- Zustand ----------
   const state = {
-    contracts: [], templates: [], profile: {},
+    contracts: [], templates: [], profile: {}, photos: [],
     view: "uebersicht", cat: null, q: "", sort: "deadline", showEnded: false,
     loaded: false, editing: null, editingTpl: null, letterFor: null, catOrder: [], dragging: false
   };
@@ -602,6 +634,7 @@ Mit freundlichen Grüßen
     const add = async (kind, id, data) => { const did = itemsCol().doc().id; docIds.set(itemKey(kind, id), did); ops.push({ set: did, data: await sealItem({ kind, id, data }) }); };
     for (const c of p.contracts) { const { id, ...d } = c; await add("contract", id, d); }
     for (const t of p.templates) { const { id, ...d } = t; await add("template", id, d); }
+    for (const ph of (p.photos || [])) { const { id, ...d } = ph; await add("photo", id, d); }
     if (p.profile && Object.keys(p.profile).length) await add("profile", "me", p.profile);
     if (p.catOrder && p.catOrder.length) await add("layout", "order", { catOrder: p.catOrder });
     for (let i = 0; i < ops.length; i += 400) {
@@ -687,10 +720,17 @@ Mit freundlichen Grüßen
   // ---------- Speicher ----------
   const store = {
     async saveContract(id, data) { upsert(state.contracts, id, data); render(); await putItem("contract", id, data); },
-    async deleteContract(id) { state.contracts = state.contracts.filter(c => c.id !== id); render(); delItem("contract", id); },
+    async deleteContract(id) {
+      state.contracts = state.contracts.filter(c => c.id !== id);
+      for (const ph of state.photos.filter(x => x.contractId === id)) delItem("photo", ph.id);
+      state.photos = state.photos.filter(x => x.contractId !== id);
+      render(); delItem("contract", id);
+    },
     async saveTemplate(id, data) { upsert(state.templates, id, data); render(); await putItem("template", id, data); },
     async deleteTemplate(id) { state.templates = state.templates.filter(t => t.id !== id); render(); delItem("template", id); },
     async saveProfile(data) { state.profile = data; render(); await putItem("profile", "me", data); },
+    async savePhoto(p) { const { id, ...d } = p; upsert(state.photos, id, d); render(); await putItem("photo", id, d); },
+    async deletePhoto(id) { state.photos = state.photos.filter(x => x.id !== id); render(); delItem("photo", id); },
     async saveLayout(data) { state.catOrder = data.catOrder || []; render(); await putItem("layout", "order", { catOrder: state.catOrder }); }
   };
   const newId = () => "v" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -852,7 +892,7 @@ Mit freundlichen Grüßen
         <div><h3>${esc(c.name)}</h3><div class="prov">${esc(c.provider)} · ${esc(c.category || "Sonstiges")}</div></div>
         <div class="price"><div class="big">${esc(eur.format(Number(c.cost) || 0))}</div><div class="per">${esc(INTERVAL_LABEL[c.interval] || "monatlich")}</div></div>
       </div>
-      <div class="tags">${statusPill}${s.inMinTerm && isActive(c) ? `<span class="pill neutral">Mindestlaufzeit</span>` : ""}${c.example ? `<span class="pill example">Beispiel</span>` : ""}</div>
+      <div class="tags">${statusPill}${s.inMinTerm && isActive(c) ? `<span class="pill neutral">Mindestlaufzeit</span>` : ""}${c.example ? `<span class="pill example">Beispiel</span>` : ""}${(() => { const n = state.photos.filter(p => p.contractId === c.id).length; return n ? `<span class="pill neutral">📷 ${n}</span>` : ""; })()}</div>
       <dl class="kv">
         ${isActive(c) ? `<dt>Kündigen bis</dt><dd>${esc(fmtDate(s.deadline))}</dd><dt>Nächstes Ende</dt><dd>${esc(fmtDate(s.end))}</dd>` : `<dt>Vertragsende</dt><dd>${esc(fmtDate(s.end))}</dd>`}
         <dt>Kündigungsfrist</dt><dd>${esc(notice)}</dd>
@@ -958,6 +998,7 @@ Mit freundlichen Grüßen
     $("#f_interval").value = String(d.interval || 1); $("#f_renew").value = String(d.renew ?? 1);
     $("#f_noticeUnit").value = d.noticeUnit || "m"; $("#f_status").value = d.status || "aktiv";
     $("#btnDelete").hidden = !c; $("#delConfirm").hidden = true;
+    formContractId = c ? c.id : newId(); formPhotos = state.photos.filter(p => p.contractId === formContractId).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))); renderFormPhotos();
     lastOcrText = ""; lastImage = null; scanStatus(""); $("#scanText").hidden = true; formC.querySelectorAll(".prefilled").forEach(el => el.classList.remove("prefilled"));
     toggleCancelled();
     $("#btnSaveContract").disabled = !canWrite;
@@ -980,14 +1021,142 @@ Mit freundlichen Grüßen
       updatedAt: new Date().toISOString()
     };
     if (prev && prev.example) data.example = true;
-    const id = state.editing || newId();
-    try { await store.saveContract(id, data); dlgC.close(); toast(prev ? "Vertrag gespeichert" : "Vertrag angelegt"); }
+    const id = state.editing || formContractId;
+    try {
+      await store.saveContract(id, data);
+      for (const ph of formPhotos.filter(x => x._new)) { const { _new, ...rest } = ph; await store.savePhoto({ ...rest, contractId: id }); }
+      dlgC.close(); toast(prev ? "Vertrag gespeichert" : "Vertrag angelegt"); }
     catch (err) { toast(failMsg(err)); }
   });
   $("#btnDelete").addEventListener("click", () => { $("#delConfirm").hidden = false; });
   $("#delNo").addEventListener("click", () => { $("#delConfirm").hidden = true; });
   $("#delYes").addEventListener("click", async () => {
     try { await store.deleteContract(state.editing); dlgC.close(); toast("Vertrag gelöscht"); } catch (err) { toast(failMsg(err)); }
+  });
+
+  // ---------- Fotos zum Vertrag: aufnehmen, zuschneiden, verschlüsselt speichern ----------
+  let formContractId = null, formPhotos = [], viewing = null;
+  function renderFormPhotos() {
+    const box = $("#photoList");
+    box.innerHTML = formPhotos.map((p, i) => `<button type="button" class="thumb" data-photo="${i}" aria-label="${esc(p.caption || "Foto " + (i + 1))} ansehen"><img src="${esc(p.img)}" alt=""></button>`).join("");
+    box.hidden = !formPhotos.length;
+    $("#photoHint").textContent = state.editing ? "Foto aufnehmen oder auswählen, Ausschnitt festlegen, fertig. Fotos werden verschlüsselt gespeichert."
+      : "Foto aufnehmen oder auswählen und Ausschnitt festlegen. Gespeichert wird es zusammen mit dem Vertrag.";
+  }
+  const dlgPh = $("#dlgPhoto"), ec = $("#editCanvas");
+  let edImg = null, edRot = 0, edSrc = null, crop = null, edDrag = null;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  function edSource() {
+    const r = ((edRot % 4) + 4) % 4; if (!r) return edImg;
+    const c = document.createElement("canvas");
+    c.width = r % 2 ? edImg.height : edImg.width; c.height = r % 2 ? edImg.width : edImg.height;
+    const g = c.getContext("2d"); g.translate(c.width / 2, c.height / 2); g.rotate(r * Math.PI / 2); g.drawImage(edImg, -edImg.width / 2, -edImg.height / 2);
+    return c;
+  }
+  function edLayout() {
+    edSrc = edSource();
+    const S = 1000 / Math.max(edSrc.width, edSrc.height);
+    ec.width = Math.round(edSrc.width * S); ec.height = Math.round(edSrc.height * S);
+    ec.style.width = ec.style.height = "1px"; // erst schrumpfen, dann verfügbare Breite messen
+    const availW = Math.max(200, $("#editWrap").clientWidth - 12), availH = Math.max(240, window.innerHeight * 0.52);
+    const k = Math.min(availW / ec.width, availH / ec.height);
+    ec.style.width = Math.round(ec.width * k) + "px"; ec.style.height = Math.round(ec.height * k) + "px";
+    crop = { x: ec.width * 0.06, y: ec.height * 0.06, w: ec.width * 0.88, h: ec.height * 0.88 };
+    edDraw();
+  }
+  function edDraw() {
+    const g = ec.getContext("2d"), W = ec.width, H = ec.height, { x, y, w, h } = crop;
+    g.clearRect(0, 0, W, H); g.drawImage(edSrc, 0, 0, W, H);
+    g.fillStyle = "rgba(15,20,28,.55)";
+    g.fillRect(0, 0, W, y); g.fillRect(0, y + h, W, H - y - h); g.fillRect(0, y, x, h); g.fillRect(x + w, y, W - x - w, h);
+    g.strokeStyle = "rgba(255,255,255,.5)"; g.lineWidth = 1;
+    for (let i = 1; i < 3; i++) { g.beginPath(); g.moveTo(x + w * i / 3, y); g.lineTo(x + w * i / 3, y + h); g.moveTo(x, y + h * i / 3); g.lineTo(x + w, y + h * i / 3); g.stroke(); }
+    g.strokeStyle = "#fff"; g.lineWidth = 2; g.strokeRect(x, y, w, h);
+    const L = Math.min(46, w / 3, h / 3), lw = 7 * ec.width / ec.getBoundingClientRect().width || 7;
+    g.strokeStyle = "#e2a316"; g.lineWidth = Math.max(5, Math.min(14, lw)); g.lineCap = "square";
+    for (const [cx, cy, dx, dy] of [[x, y, 1, 1], [x + w, y, -1, 1], [x, y + h, 1, -1], [x + w, y + h, -1, -1]]) {
+      g.beginPath(); g.moveTo(cx, cy + dy * L); g.lineTo(cx, cy); g.lineTo(cx + dx * L, cy); g.stroke();
+    }
+  }
+  const edPt = (e) => { const b = ec.getBoundingClientRect(); return { x: (e.clientX - b.left) * ec.width / b.width, y: (e.clientY - b.top) * ec.height / b.height, k: ec.width / b.width }; };
+  function edHit(p) {
+    const R = 30 * p.k, { x, y, w, h } = crop, r = x + w, b = y + h;
+    const nx = (v) => Math.abs(p.x - v) < R, ny = (v) => Math.abs(p.y - v) < R;
+    if (nx(x) && ny(y)) return "tl"; if (nx(r) && ny(y)) return "tr"; if (nx(x) && ny(b)) return "bl"; if (nx(r) && ny(b)) return "br";
+    const inX = p.x > x && p.x < r, inY = p.y > y && p.y < b;
+    if (ny(y) && inX) return "t"; if (ny(b) && inX) return "b"; if (nx(x) && inY) return "l"; if (nx(r) && inY) return "r";
+    if (inX && inY) return "move";
+    return "new";
+  }
+  ec.addEventListener("pointerdown", (e) => { e.preventDefault(); try { ec.setPointerCapture(e.pointerId); } catch {} const p = edPt(e); edDrag = { mode: edHit(p), p0: p, c0: { ...crop } }; });
+  ec.addEventListener("pointermove", (e) => {
+    if (!edDrag) return; e.preventDefault();
+    const p = edPt(e), { mode, p0, c0 } = edDrag, W = ec.width, H = ec.height, MIN = 40;
+    let l = c0.x, t = c0.y, r = c0.x + c0.w, b = c0.y + c0.h;
+    if (mode === "move") { l = clamp(c0.x + p.x - p0.x, 0, W - c0.w); t = clamp(c0.y + p.y - p0.y, 0, H - c0.h); r = l + c0.w; b = t + c0.h; }
+    else if (mode === "new") { l = clamp(Math.min(p0.x, p.x), 0, W); r = clamp(Math.max(p0.x, p.x), 0, W); t = clamp(Math.min(p0.y, p.y), 0, H); b = clamp(Math.max(p0.y, p.y), 0, H); if (r - l < MIN || b - t < MIN) return; }
+    else {
+      if (mode.includes("l")) l = clamp(p.x, 0, r - MIN); if (mode.includes("r")) r = clamp(p.x, l + MIN, W);
+      if (mode.includes("t")) t = clamp(p.y, 0, b - MIN); if (mode.includes("b")) b = clamp(p.y, t + MIN, H);
+    }
+    crop = { x: l, y: t, w: r - l, h: b - t }; edDraw();
+  });
+  const edEnd = () => { edDrag = null; };
+  ec.addEventListener("pointerup", edEnd); ec.addEventListener("pointercancel", edEnd);
+  $("#photoRotate").addEventListener("click", () => { edRot++; edLayout(); });
+  $("#photoFull").addEventListener("click", () => { crop = { x: 0, y: 0, w: ec.width, h: ec.height }; edDraw(); });
+  $("#photoFile").addEventListener("change", async (e) => {
+    const f = (e.target.files || [])[0]; e.target.value = "";
+    if (!f) return;
+    try { edImg = await imageToCanvas(f); } catch (err) { console.error(err); toast("Das Foto konnte nicht geöffnet werden."); return; }
+    edRot = 0; $("#photoCaption").value = "";
+    dlgPh.showModal(); requestAnimationFrame(edLayout);
+  });
+  function encodePhoto(src) {
+    let maxSide = 1600, q = 0.8, out = null;
+    for (let i = 0; i < 10; i++) {
+      const sc = Math.min(1, maxSide / Math.max(src.width, src.height));
+      const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(src.width * sc)); c.height = Math.max(1, Math.round(src.height * sc));
+      const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = "high"; g.drawImage(src, 0, 0, c.width, c.height);
+      out = { img: c.toDataURL("image/jpeg", q), w: c.width, h: c.height };
+      if (out.img.length <= 450000) return out; // Firestore-Dokument bleibt sicher unter 1 MB
+      if (q > 0.62) q -= 0.08; else maxSide = Math.round(maxSide * 0.8);
+    }
+    return out;
+  }
+  $("#photoSave").addEventListener("click", async () => {
+    const k = edSrc.width / ec.width;
+    const sw = Math.max(1, Math.round(crop.w * k)), sh = Math.max(1, Math.round(crop.h * k));
+    const c = document.createElement("canvas"); c.width = sw; c.height = sh;
+    c.getContext("2d").drawImage(edSrc, Math.round(crop.x * k), Math.round(crop.y * k), sw, sh, 0, 0, sw, sh);
+    const enc = encodePhoto(c);
+    const ph = { id: newId(), contractId: formContractId, img: enc.img, w: enc.w, h: enc.h, caption: $("#photoCaption").value.trim(), createdAt: new Date().toISOString() };
+    dlgPh.close(); edImg = edSrc = null;
+    if (state.editing) {
+      try { await store.savePhoto(ph); formPhotos.push(ph); toast("Foto gespeichert"); } catch (err) { toast(failMsg(err)); }
+    } else { formPhotos.push({ ...ph, _new: true }); toast("Foto hinzugefügt – wird mit dem Vertrag gespeichert"); }
+    renderFormPhotos();
+  });
+  const dlgV = $("#dlgView");
+  $("#photoList").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-photo]"); if (!b) return;
+    viewing = formPhotos[Number(b.dataset.photo)]; if (!viewing) return;
+    $("#viewTitle").textContent = viewing.caption || "Foto"; $("#viewImg").src = viewing.img; $("#viewConfirm").hidden = true;
+    dlgV.showModal();
+  });
+  $("#viewDelete").addEventListener("click", () => { $("#viewConfirm").hidden = false; });
+  $("#viewNo").addEventListener("click", () => { $("#viewConfirm").hidden = true; });
+  $("#viewYes").addEventListener("click", async () => {
+    if (!viewing) return;
+    formPhotos = formPhotos.filter(p => p !== viewing);
+    if (!viewing._new) { try { await store.deletePhoto(viewing.id); } catch (err) { toast(failMsg(err)); } }
+    viewing = null; dlgV.close(); renderFormPhotos(); toast("Foto gelöscht");
+  });
+  $("#viewShare").addEventListener("click", async () => {
+    if (!viewing) return;
+    const blob = await (await fetch(viewing.img)).blob();
+    const name = (viewing.caption || "Vertragsfoto").replace(/[^\wäöüÄÖÜß -]+/g, "").trim() || "Vertragsfoto";
+    await saveFile(name + ".jpg", blob, "image/jpeg");
   });
 
   // ---------- Police scannen: Texterkennung auf dem Gerät ----------
@@ -1590,7 +1759,7 @@ Mit freundlichen Grüßen
   // ---------- Ereignisse ----------
   document.querySelectorAll("dialog").forEach(d => d.addEventListener("click", (e) => {
     if (e.target.closest("[data-close]")) d.close();
-    else if (e.target === d) d.close();
+    else if (e.target === d && !d.hasAttribute("data-no-backdrop")) d.close();
   }));
   document.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-act]"); if (!b) return;
@@ -1606,7 +1775,7 @@ Mit freundlichen Grüßen
     else if (act === "cat") { state.cat = b.dataset.cat || null; render(); }
     else if (act === "new-in-cat") openContract(null, b.dataset.cat);
     else if (act === "export") {
-      const data = { app: "vertragsordner", version: 1, exportedAt: new Date().toISOString(), contracts: state.contracts, templates: state.templates, profile: state.profile, catOrder: state.catOrder };
+      const data = { app: "vertragsordner", version: 1, exportedAt: new Date().toISOString(), contracts: state.contracts, templates: state.templates, profile: state.profile, catOrder: state.catOrder, photos: state.photos };
       const ok = await saveFile(`Vertragsordner-Sicherung_${toISO(today())}.json`, JSON.stringify(data, null, 2), "application/json");
       if (ok) { state.lastBackup = new Date().toISOString(); try { localStorage.setItem(BACKUP_KEY, state.lastBackup); } catch {} render(); toast("Sicherung erstellt"); }
     }
@@ -1655,7 +1824,8 @@ Mit freundlichen Grüßen
             contracts: d.contracts.filter(clean).map(c => ({ ...c, id: String(c.id) })),
             templates: Array.isArray(d.templates) ? d.templates.filter(clean) : [],
             profile: d.profile && typeof d.profile === "object" ? d.profile : {},
-            catOrder: Array.isArray(d.catOrder) ? d.catOrder.map(String) : []
+            catOrder: Array.isArray(d.catOrder) ? d.catOrder.map(String) : [],
+            photos: Array.isArray(d.photos) ? d.photos.filter(x => clean(x) && typeof x.img === "string" && x.img.startsWith("data:image/")) : []
           };
           render();
         } catch { toast("Diese Datei ist keine Vertragsordner-Sicherung."); }
@@ -1726,11 +1896,12 @@ Mit freundlichen Grüßen
   async function doImport(p, replace) {
     try {
       if (replace) {
-        state.contracts = p.contracts; state.templates = p.templates; state.profile = p.profile; state.catOrder = p.catOrder;
+        state.contracts = p.contracts; state.templates = p.templates; state.profile = p.profile; state.catOrder = p.catOrder; state.photos = p.photos || [];
         await replaceAll(p);
       } else {
         for (const c of p.contracts) { const { id, ...d } = c; upsert(state.contracts, id, d); await putItem("contract", id, d); }
         for (const t of p.templates) { const { id, ...d } = t; upsert(state.templates, id, d); await putItem("template", id, d); }
+        for (const ph of (p.photos || [])) { const { id, ...d } = ph; upsert(state.photos, id, d); await putItem("photo", id, d); }
         if ((!state.profile || !state.profile.name) && p.profile && Object.keys(p.profile).length) { state.profile = p.profile; await putItem("profile", "me", p.profile); }
         if (!state.catOrder.length && p.catOrder.length) { state.catOrder = p.catOrder; await putItem("layout", "order", { catOrder: p.catOrder }); }
       }
@@ -1851,13 +2022,14 @@ Mit freundlichen Grüßen
     const timer = setTimeout(() => { if (!state.loaded) { state.loaded = true; setNotice("Die Cloud ist gerade nicht erreichbar. Änderungen werden gespeichert und später abgeglichen."); render(); } }, 10000);
     unsubItems = itemsCol().onSnapshot(async (snap) => {
       const seq = ++snapSeq;
-      const out = { contracts: [], templates: [], profile: {}, catOrder: [] }, ids = new Map(); let bad = 0;
+      const out = { contracts: [], templates: [], profile: {}, catOrder: [], photos: [] }, ids = new Map(); let bad = 0;
       await Promise.all(snap.docs.map(async (d) => {
         try {
           const o = await openItem(d.data());
           ids.set(itemKey(o.kind, o.id), d.id);
           if (o.kind === "contract") out.contracts.push({ ...o.data, id: o.id });
           else if (o.kind === "template") out.templates.push({ ...o.data, id: o.id });
+          else if (o.kind === "photo") out.photos.push({ ...o.data, id: o.id });
           else if (o.kind === "profile") out.profile = o.data || {};
           else if (o.kind === "layout") out.catOrder = (o.data && Array.isArray(o.data.catOrder)) ? o.data.catOrder.map(String) : [];
         } catch { bad++; }
