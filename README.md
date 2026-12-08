@@ -20,6 +20,13 @@ Eine kleine Web-App, mit der man Verträge, monatliche Fixkosten und Kündigungs
 
 ## Was sich geändert hat
 
+### 8. Dezember 2026 – Sicherheits-Update
+- **PDF-Import abgesichert:** PDF.js auf Version 6.5.438 aktualisiert (behebt u. a. CVE-2024-4367); zusätzlich wird in PDFs kein Code ausgeführt (`isEvalSupported: false`, keine Skripte).
+- **Updates kommen sicher an:** Bibliotheken liegen unter Pfaden mit Versionsnummer, alte Zwischenspeicher werden beim Update gelöscht.
+- **Keine Klartext-Altdaten mehr:** Unverschlüsselte Kopien aus der ersten App-Version werden entfernt, auch beim Abmelden.
+- **„Auf diesem Gerät angemeldet bleiben“:** Nur wenn das beim Anmelden angehakt ist, öffnet sich die App ohne Passwort. Unter *Meine Daten* lässt sich ein Gerät wieder „vergessen“.
+- **Content Security Policy:** Die App lädt Programmcode nur noch von sich selbst und verbindet sich nur mit Firebase. Das Einbetten in fremde Webseiten wird verhindert. (GitHub Pages erlaubt keine eigenen HTTP-Header; die Richtlinie steht deshalb im HTML.)
+
 ### 7. Dezember 2026
 - **Datenschutz & Hinweise:** eigene Seite in der App (Link auf der Anmeldeseite, bei der Registrierung und unter *Meine Daten*).
 - **Keine fremden Server mehr:** Schriften und Programmteile liegen in der App, keine Verbindung zu Google Fonts, jsdelivr oder cdnjs.
