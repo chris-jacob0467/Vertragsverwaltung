@@ -24,6 +24,7 @@ Eine kleine Web-App, mit der man Verträge, monatliche Fixkosten und Kündigungs
 - **Neue Konten brauchen eine Freigabe:** Nach der Registrierung bestätigt man seine E-Mail-Adresse und schickt mit dem Knopf **„Freigabe anfragen“** eine fertige E-Mail an den Betreiber. Erst nach dem Eintrag in die Freigabeliste kann man Verträge speichern.
 - Die Sperre steckt in den **Firestore-Regeln** auf dem Server und lässt sich nicht umgehen. Daten gesperrter Konten bleiben erhalten.
 - Schon bei der Registrierung steht ein Hinweis, dass eine Freigabe nötig ist.
+- Wer seine Mails im Browser liest, kann die Anfrage mit **„Text kopieren“** in sein Postfach einfügen.
 - **Größenbremse:** höchstens 20 Fotos pro Konto, übergroße Einträge lehnt der Server ab.
 
 ### 8. Dezember 2026 – Sicherheits-Update

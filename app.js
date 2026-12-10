@@ -1744,7 +1744,8 @@ Mit freundlichen Grüßen
           ${ver ? "" : `<button type="button" class="linkbtn" data-auth="resendverify">Bestätigungs-Mail erneut senden</button>`}</div></li>
         <li class="${asked ? "done" : ""}"><span class="num">${asked ? "✓" : "2"}</span><div><strong>Freigabe anfragen</strong>
           <p>${asked ? `Angefragt am ${esc(fmtDate(new Date(asked)))}. Sie können die Anfrage bei Bedarf noch einmal senden.` : "Es öffnet sich eine fertige E-Mail. Sie müssen nur noch auf Senden tippen."}</p>
-          <a class="btn${asked ? "" : " primary"}" href="${esc(mail)}" data-auth="askmail">✉️ Freigabe anfragen</a></div></li>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn${asked ? "" : " primary"}" href="${esc(mail)}" data-auth="askmail">✉️ Freigabe anfragen</a><button type="button" class="btn" data-auth="askcopy">Text kopieren</button></div>
+          <p style="font-size:.8rem">Öffnet sich kein E-Mail-Programm, zum Beispiel weil Sie Ihre Mails im Browser lesen? Dann tippen Sie auf <strong>„Text kopieren“</strong> und schicken den Text in Ihrem E-Mail-Postfach an <strong>${esc(OPERATOR.email)}</strong>.</p></div></li>
         <li><span class="num">3</span><div><strong>Loslegen</strong>
           <p>Sobald Sie freigegeben sind, tippen Sie hier:</p>
           <button type="button" class="btn${asked ? " primary" : ""}" data-auth="recheck">Erneut prüfen</button></div></li>
@@ -1854,6 +1855,13 @@ Mit freundlichen Grüßen
     if (a === "login" || a === "register" || a === "forgot") showAuth(a);
     else if (a === "logout") await logout();
     else if (a === "askmail") { try { localStorage.setItem("vertragsordner.angefragt." + user.uid, String(Date.now())); } catch {} setTimeout(() => { if (authEl.querySelector(".steps")) showAuth("wait"); }, 800); }
+    else if (a === "askcopy") {
+      const txt = `An: ${OPERATOR.email}\nBetreff: Freigabe Vertragsordner\n\nHallo ${OPERATOR.name.split(" ")[0]},\n\nbitte gib mein Konto für den Vertragsordner frei:\n${user ? user.email : ""}\n\nDanke!`;
+      let done = false;
+      try { await navigator.clipboard.writeText(txt); done = true; } catch {}
+      try { localStorage.setItem("vertragsordner.angefragt." + user.uid, String(Date.now())); } catch {}
+      showAuth("wait", { info: done ? `Text kopiert. Öffnen Sie jetzt Ihr E-Mail-Postfach, schreiben Sie eine neue Mail an ${OPERATOR.email} und fügen Sie den Text ein (Strg + V bzw. lange tippen → Einsetzen).` : `Bitte schreiben Sie eine E-Mail an ${OPERATOR.email} mit Ihrer E-Mail-Adresse und der Bitte um Freigabe.` });
+    }
     else if (a === "resendverify") {
       try { await user.sendEmailVerification(); showAuth("wait", { info: "Die Bestätigungs-Mail ist unterwegs. Bitte auch im Spam-Ordner nachsehen." }); }
       catch (err) { showAuth("wait", { error: err && err.code === "auth/too-many-requests" ? "Es wurden gerade schon Mails geschickt. Bitte etwas warten und dann erneut versuchen." : "Die Mail konnte nicht gesendet werden. Bitte später erneut versuchen." }); }
