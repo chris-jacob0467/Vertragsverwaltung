@@ -2,11 +2,9 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Freigegeben ist, wer seine E-Mail-Adresse bestätigt hat
-    // und in der Liste "freigaben" steht (Dokument-ID = E-Mail-Adresse).
+    // Freigegeben ist, wer in der Liste "freigaben" steht (Dokument-ID = E-Mail-Adresse).
     function freigegeben() {
       return request.auth != null
-        && request.auth.token.email_verified == true
         && exists(/databases/$(database)/documents/freigaben/$(request.auth.token.email.lower()));
     }
 

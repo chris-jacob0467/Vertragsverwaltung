@@ -596,7 +596,7 @@ Mit freundlichen Grüßen
       <h3>Welche Daten gespeichert werden</h3>
       <ul>
         <li><strong>Anmeldedaten:</strong> Ihre E-Mail-Adresse und Ihr Passwort (nur als nicht umkehrbarer Hash), dazu Zeitpunkt der Registrierung und der letzten Anmeldung.</li>
-        <li><strong>Freigabe:</strong> Neue Konten werden vom Betreiber freigegeben. Dazu bestätigen Sie Ihre E-Mail-Adresse über einen Link, und der Betreiber trägt Ihre E-Mail-Adresse in eine Freigabeliste in Firebase ein. Die Anfrage schicken Sie mit Ihrem eigenen E-Mail-Programm. Die Liste ist für Nutzer der App nicht einsehbar.</li>
+        <li><strong>Freigabe:</strong> Neue Konten werden vom Betreiber freigegeben. Dazu schicken Sie ihm eine Anfrage, und er trägt Ihre E-Mail-Adresse in eine Freigabeliste in Firebase ein. Die Anfrage schicken Sie mit Ihrem eigenen E-Mail-Programm. Die Liste ist für Nutzer der App nicht einsehbar.</li>
         <li><strong>Ihre Inhalte:</strong> Verträge, Vorlagen, Absenderdaten und Fotos. Sie werden <strong>auf Ihrem Gerät verschlüsselt</strong> (AES-256), bevor sie übertragen werden. Lesen kann sie nur, wer Ihr Passwort oder Ihren Wiederherstellungscode kennt – nicht der Betreiber, nicht Google und nicht GitHub. Der Betreiber sieht lediglich Ihre E-Mail-Adresse und die Anzahl Ihrer verschlüsselten Einträge.</li>
         <li><strong>Technische Daten:</strong> Beim Aufruf der App verarbeiten die Anbieter unten Ihre IP-Adresse und Zeitpunkt des Zugriffs, um die App auszuliefern und die Sicherheit zu gewährleisten.</li>
         <li><strong>Auf Ihrem Gerät:</strong> Die App-Dateien für den Offline-Betrieb. Nur wenn Sie „Auf diesem Gerät angemeldet bleiben“ wählen, zusätzlich Ihre Anmeldung und ein nicht auslesbarer Schlüssel, damit Sie nicht bei jedem Start Ihr Passwort eingeben müssen. Beim Abmelden oder mit „Gerät nicht mehr merken“ wird beides gelöscht. Es werden keine Cookies zu Werbe- oder Analysezwecken gesetzt.</li>
@@ -1690,7 +1690,7 @@ Mit freundlichen Grüßen
         <div class="field"><label for="r_pw">Passwort</label><input id="r_pw" type="password" autocomplete="new-password" minlength="10" required></div>
         <div class="field"><label for="r_pw2">Passwort wiederholen</label><input id="r_pw2" type="password" autocomplete="new-password" minlength="10" required></div>
         <label class="check"><input type="checkbox" id="r_remember"><span>Auf diesem Gerät angemeldet bleiben<br><span class="sub" style="font-size:.8rem">Nur auf eigenen Geräten wählen. Sonst wird nach dem Schließen wieder das Passwort verlangt.</span></span></label>
-        <div class="info"><strong>Hinweis:</strong> Nach der Registrierung muss Ihr Konto von ${esc(OPERATOR.name)} freigegeben werden. Sie bestätigen dazu Ihre E-Mail-Adresse und schicken mit einem Tipp eine Anfrage. Das geht meist innerhalb eines Tages.</div>
+        <div class="info"><strong>Hinweis:</strong> Nach der Registrierung muss Ihr Konto von ${esc(OPERATOR.name)} freigegeben werden. Sie schicken dazu mit einem Tipp eine Anfrage per E-Mail. Das geht meist innerhalb eines Tages.</div>
         <p class="sub" style="margin:0;font-size:.85rem">Mit dem Erstellen des Kontos bestätigen Sie, die <button type="button" class="linkbtn" data-act="privacy">Datenschutzhinweise</button> gelesen zu haben.</p>
         <button class="btn primary" type="submit">Konto erstellen</button>
       </form>
@@ -1731,22 +1731,18 @@ Mit freundlichen Grüßen
       <label class="check"><input type="checkbox" id="codeOk"> Ich habe den Wiederherstellungscode sicher aufbewahrt.</label>
       <button class="btn primary" data-auth="codedone" id="codeDone" disabled>Weiter zur App</button>`;
     else if (mode === "wait") {
-      const ver = !!(user && user.emailVerified);
       const asked = waitAsked();
       const body = `Hallo ${OPERATOR.name.split(" ")[0]},\n\nbitte gib mein Konto für den Vertragsordner frei:\n${user ? user.email : ""}\n\nDanke!`;
       const mail = `mailto:${OPERATOR.email}?subject=${encodeURIComponent("Freigabe Vertragsordner")}&body=${encodeURIComponent(body)}`;
       h = `
       <h2>Fast geschafft!</h2>${err}${info}
-      <p>Angemeldet als <strong>${esc(user && user.email)}</strong>. Ihr Konto muss noch von ${esc(OPERATOR.name)} freigegeben werden. Das sind drei kurze Schritte:</p>
+      <p>Angemeldet als <strong>${esc(user && user.email)}</strong>. Ihr Konto muss noch von ${esc(OPERATOR.name)} freigegeben werden. Das sind zwei kurze Schritte:</p>
       <ol class="steps">
-        <li class="${ver ? "done" : ""}"><span class="num">${ver ? "✓" : "1"}</span><div><strong>E-Mail-Adresse bestätigen</strong>
-          <p>${ver ? "Erledigt." : "Wir haben Ihnen eine E-Mail mit einem Link geschickt. Tippen Sie auf den Link. Keine Mail da? Bitte auch im Spam-Ordner nachsehen."}</p>
-          ${ver ? "" : `<button type="button" class="linkbtn" data-auth="resendverify">Bestätigungs-Mail erneut senden</button>`}</div></li>
-        <li class="${asked ? "done" : ""}"><span class="num">${asked ? "✓" : "2"}</span><div><strong>Freigabe anfragen</strong>
+        <li class="${asked ? "done" : ""}"><span class="num">${asked ? "✓" : "1"}</span><div><strong>Freigabe anfragen</strong>
           <p>${asked ? `Angefragt am ${esc(fmtDate(new Date(asked)))}. Sie können die Anfrage bei Bedarf noch einmal senden.` : "Es öffnet sich eine fertige E-Mail. Sie müssen nur noch auf Senden tippen."}</p>
           <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn${asked ? "" : " primary"}" href="${esc(mail)}" data-auth="askmail">✉️ Freigabe anfragen</a><button type="button" class="btn" data-auth="askcopy">Text kopieren</button></div>
           <p style="font-size:.8rem">Öffnet sich kein E-Mail-Programm, zum Beispiel weil Sie Ihre Mails im Browser lesen? Dann tippen Sie auf <strong>„Text kopieren“</strong> und schicken den Text in Ihrem E-Mail-Postfach an <strong>${esc(OPERATOR.email)}</strong>.</p></div></li>
-        <li><span class="num">3</span><div><strong>Loslegen</strong>
+        <li><span class="num">2</span><div><strong>Loslegen</strong>
           <p>Sobald Sie freigegeben sind, tippen Sie hier:</p>
           <button type="button" class="btn${asked ? " primary" : ""}" data-auth="recheck">Erneut prüfen</button></div></li>
       </ol>
@@ -1862,17 +1858,12 @@ Mit freundlichen Grüßen
       try { localStorage.setItem("vertragsordner.angefragt." + user.uid, String(Date.now())); } catch {}
       showAuth("wait", { info: done ? `Text kopiert. Öffnen Sie jetzt Ihr E-Mail-Postfach, schreiben Sie eine neue Mail an ${OPERATOR.email} und fügen Sie den Text ein (Strg + V bzw. lange tippen → Einsetzen).` : `Bitte schreiben Sie eine E-Mail an ${OPERATOR.email} mit Ihrer E-Mail-Adresse und der Bitte um Freigabe.` });
     }
-    else if (a === "resendverify") {
-      try { await user.sendEmailVerification(); showAuth("wait", { info: "Die Bestätigungs-Mail ist unterwegs. Bitte auch im Spam-Ordner nachsehen." }); }
-      catch (err) { showAuth("wait", { error: err && err.code === "auth/too-many-requests" ? "Es wurden gerade schon Mails geschickt. Bitte etwas warten und dann erneut versuchen." : "Die Mail konnte nicht gesendet werden. Bitte später erneut versuchen." }); }
-    }
     else if (a === "recheck") {
       b.disabled = true;
-      try { await user.reload(); await user.getIdToken(true); } catch {}
       const acc = await checkAccess();
       if (acc === "ok") { toast("Freigegeben – willkommen!"); await afterAccess(user); }
       else if (acc === "offline") showAuth("wait", { error: "Keine Verbindung. Bitte prüfen Sie Ihre Internetverbindung." });
-      else showAuth("wait", { error: user.emailVerified ? `Noch nicht freigegeben. Bitte warten Sie, bis ${OPERATOR.name} Sie freigeschaltet hat.` : "Bitte bestätigen Sie zuerst Ihre E-Mail-Adresse über den Link in der Mail." });
+      else showAuth("wait", { error: `Noch nicht freigegeben. Bitte warten Sie, bis ${OPERATOR.name} Sie freigeschaltet hat.` });
     }
     else if (a === "copycode") {
       const code = authEl.dataset.code;
@@ -1955,15 +1946,7 @@ Mit freundlichen Grüßen
     catch (e) { return e && e.code === "permission-denied" ? "denied" : "offline"; }
   }
   function waitAsked() { try { return Number(localStorage.getItem("vertragsordner.angefragt." + user.uid)) || 0; } catch { return 0; } }
-  function markVerifySent(uid) { try { localStorage.setItem("vertragsordner.bestaetigung." + uid, String(Date.now())); } catch {} }
-  async function showWait() {
-    showAuth("wait");
-    if (user.emailVerified) return;
-    let last = 0; try { last = Number(localStorage.getItem("vertragsordner.bestaetigung." + user.uid)) || 0; } catch {}
-    if (Date.now() - last > 6 * 3600 * 1000) {
-      try { await user.sendEmailVerification(); markVerifySent(user.uid); } catch (err) { console.error(err); }
-    }
-  }
+  async function showWait() { showAuth("wait"); }
   async function afterAccess(u) {
     {
       const k = await keyGet(u.uid);
