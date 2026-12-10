@@ -1,0 +1,25 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Freigegeben ist, wer seine E-Mail-Adresse bestätigt hat
+    // und in der Liste "freigaben" steht (Dokument-ID = E-Mail-Adresse).
+    function freigegeben() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && exists(/databases/$(database)/documents/freigaben/$(request.auth.token.email.lower()));
+    }
+
+    // Die Freigabeliste pflegt nur Christoph in der Firebase-Konsole.
+    match /freigaben/{email} {
+      allow read, write: if false;
+    }
+
+    // Jeder freigegebene Nutzer sieht nur seine eigenen Daten.
+    match /users/{uid}/{document=**} {
+      allow read, delete: if freigegeben() && request.auth.uid == uid;
+      allow create, update: if freigegeben() && request.auth.uid == uid
+        && (!('ct' in request.resource.data) || request.resource.data.ct.size() < 800000);
+    }
+  }
+}

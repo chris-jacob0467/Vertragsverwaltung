@@ -283,6 +283,13 @@ legend { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-
 .err { background: var(--crit-bg); color: var(--crit); border-radius: 8px; padding: 8px 12px; font-size: .88rem; }
 .info { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; font-size: .85rem; color: var(--fg); }
 .code { font-family: var(--font-mono); font-size: 1.15rem; letter-spacing: .04em; background: var(--surface-2); border: 1px dashed var(--line); border-radius: 10px; padding: 14px; text-align: center; word-break: break-word; user-select: all; -webkit-user-select: all; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.steps li { display: grid; grid-template-columns: 30px 1fr; gap: 10px; align-items: start; }
+.steps li > div { display: grid; gap: 6px; justify-items: start; }
+.steps .num { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); border: 1px solid var(--line); font-weight: 600; font-size: .9rem; }
+.steps li.done .num { background: var(--ok, #2f7d4f); color: #fff; border-color: transparent; }
+.steps li.done strong { color: var(--muted); }
+.steps .btn { text-decoration: none; }
 .check { display: flex; gap: 10px; align-items: flex-start; font-size: .9rem; }
 .check input { margin-top: 3px; width: 18px; height: 18px; flex: none; }
 .acct-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
@@ -527,6 +534,6 @@ legend { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-
   </div>
 </dialog>
 
-<script src="app.js?v=16"></script>
+<script src="app.js?v=18"></script>
 </body>
 </html>
