@@ -1,4 +1,4 @@
-const CACHE = "vertragsordner-v22";
+const CACHE = "vertragsordner-v23";
 // Bibliotheken liegen unter versionierten Pfaden; der Cache-Name wechselt mit jedem Bibliotheks-Update,
 // alte Caches (auch ältere Bibliotheksversionen) werden beim Aktivieren gelöscht.
 const VENDOR_CACHE = "vertragsordner-vendor-2";
