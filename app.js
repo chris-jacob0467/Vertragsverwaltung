@@ -1816,7 +1816,14 @@ Mit freundlichen Grüßen
     "auth/requires-recent-login": "Bitte melden Sie sich erneut an und versuchen Sie es dann noch einmal."
   };
   const authMsg = (e) => (e && AUTH_ERR[e.code]) || "Das hat nicht geklappt. Bitte erneut versuchen.";
-  const brandHtml = `<div class="brand"><div class="brand-mark" aria-hidden="true"></div><div><h1>Vertragsordner</h1><p>Verträge, Kosten, Kündigungsfristen</p></div></div>`;
+  const KONTO2 = new URLSearchParams(location.search).get("konto") === "2";
+  if (KONTO2) {
+    const ml = document.querySelector('link[rel="manifest"]'); if (ml) ml.href = "manifest-2.webmanifest";
+    const mt = document.querySelector('meta[name="apple-mobile-web-app-title"]'); if (mt) mt.content = "Verträge 2";
+    document.title = "Vertragsordner (2. Konto)";
+    const sub = document.querySelector("header .brand p"); if (sub) sub.textContent = "Zweites Konto";
+  }
+  const brandHtml = `<div class="brand"><div class="brand-mark" aria-hidden="true"></div><div><h1>Vertragsordner</h1><p>${KONTO2 ? "Zweites Konto" : "Verträge, Kosten, Kündigungsfristen"}</p></div></div>`;
 
   function showApp() { authEl.hidden = true; appEl.hidden = false; }
   function showAuth(mode, opts = {}) {
@@ -2076,10 +2083,11 @@ Mit freundlichen Grüßen
       showAuth("busy", { title: "Keine Verbindung", text: "Die App konnte nicht geladen werden. Bitte prüfen Sie Ihre Internetverbindung und öffnen Sie die App erneut." });
       return;
     }
-    firebase.initializeApp(FIREBASE_CONFIG);
-    fbAuth = firebase.auth();
+    // Zweites Konto (?konto=2): eigene Anmeldung und eigener Zwischenspeicher, getrennt vom ersten App-Symbol
+    const fbApp = KONTO2 ? firebase.initializeApp(FIREBASE_CONFIG, "konto-2") : firebase.initializeApp(FIREBASE_CONFIG);
+    fbAuth = fbApp.auth();
     fbAuth.languageCode = "de";
-    fs = firebase.firestore();
+    fs = fbApp.firestore();
     try { fs.settings({ experimentalAutoDetectLongPolling: true, merge: true }); } catch {}
     fs.enablePersistence({ synchronizeTabs: true }).catch(() => {});
     showAuth("busy", { title: "Wird geladen …" });
