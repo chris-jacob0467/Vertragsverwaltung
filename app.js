@@ -404,10 +404,13 @@ Mit freundlichen Grüßen
         </section>`;
   }
 
+  // Beispielverträge nur im Vorführkonto anbieten
+  const DEMO_EMAIL = "consulting@jacob-chris.de";
+  const isDemo = () => !!(user && String(user.email || "").toLowerCase() === DEMO_EMAIL);
   function emptyState() {
     return `<div class="empty"><strong>Ihr Vertragsordner ist noch leer</strong>
       Legen Sie Ihren ersten Vertrag an. Danach sehen Sie hier Fixkosten, Kategorien und die nächsten Kündigungsfristen.<br>Sie haben schon eine Sicherungsdatei? Unter <a href="#absender">Meine Daten</a> können Sie sie importieren.
-      <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;justify-content:center"><button class="btn primary" data-act="new-contract">Vertrag hinzufügen</button><button class="btn" data-act="load-examples">Beispielverträge laden</button></div></div>`;
+      <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;justify-content:center"><button class="btn primary" data-act="new-contract">Vertrag hinzufügen</button>${isDemo() ? `<button class="btn" data-act="load-examples">Beispielverträge laden</button>` : ""}</div></div>`;
   }
 
   function filteredContracts() {
@@ -518,11 +521,11 @@ Mit freundlichen Grüßen
         </div>
         <div style="display:flex;justify-content:end;margin-top:14px"><button class="btn primary" type="submit" ${canWrite ? "" : "disabled"}>Speichern</button></div>
       </form>
-      <section class="panel" style="max-width:640px;margin-top:16px">
+      ${isDemo() || state.contracts.some(c => c.example) ? `<section class="panel" style="max-width:640px;margin-top:16px">
         <h3>Beispielverträge</h3>
         <p class="sub">15 erfundene Verträge zum Ausprobieren oder Vorführen. Sie sind mit „Beispiel“ markiert und lassen sich in der Übersicht mit einem Tipp wieder löschen. Ihre eigenen Verträge bleiben unverändert.</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">${state.contracts.some(c => c.example) ? `<button type="button" class="btn" data-act="clear-examples">Beispiele löschen</button>` : `<button type="button" class="btn" data-act="load-examples" ${canWrite ? "" : "disabled"}>Beispielverträge laden</button>`}</div>
-      </section>
+      </section>` : ""}
       <section class="panel" style="max-width:640px;margin-top:16px">
         <h3>Übersicht teilen</h3>
         <p class="sub">Erstellen Sie eine PDF-Übersicht ausgewählter Verträge, zum Beispiel nur Ihrer Versicherungen, und schicken Sie sie selbst an Ihren Berater, Partner oder wen Sie möchten. Die PDF entsteht nur auf Ihrem Gerät.</p>
@@ -1644,6 +1647,7 @@ Mit freundlichen Grüßen
     else if (act === "forget-device") { await setRemember(false); await keyClear(); state.remembered = false; render(); toast("Dieses Gerät wird nicht mehr gemerkt"); }
     else if (act === "privacy") { $("#privBody").innerHTML = privacyHtml(); $("#dlgPrivacy").showModal(); }
     else if (act === "load-examples") {
+      if (!isDemo()) return;
       if (state.contracts.some(c => c.example)) { toast("Die Beispielverträge sind schon geladen."); return; }
       try {
         const r = await fetch("beispielvertraege.json", { cache: "no-cache" }); if (!r.ok) throw new Error(r.status);

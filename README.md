@@ -24,7 +24,7 @@ Eine kleine Web-App, mit der man Verträge, monatliche Fixkosten und Kündigungs
 - Neuer Knopf **„Übersicht teilen“** unter *Meine Daten* und in der Vertragsliste: erstellt eine **PDF-Übersicht** ausgewählter Kategorien (zum Beispiel nur Versicherungen) mit Beiträgen, Laufzeiten und Kündigungsterminen.
 - Man wählt selbst, ob Vertrags-/Kundennummern und Notizen hineinkommen. Fotos werden nie mitgeschickt.
 - Die PDF entsteht nur auf dem eigenen Gerät und wird über das Teilen-Menü verschickt, an wen man möchte. Es wird nichts automatisch an andere übertragen.
-- **Beispielverträge laden:** unter *Meine Daten* (und im leeren Vertragsordner) lassen sich 15 erfundene Verträge zum Ausprobieren oder Vorführen laden und mit einem Tipp wieder löschen.
+- **Beispielverträge laden (nur im Vorführkonto):** unter *Meine Daten* (und im leeren Vertragsordner) lassen sich 15 erfundene Verträge zum Ausprobieren oder Vorführen laden und mit einem Tipp wieder löschen.
 - **Zweites Konto auf demselben Gerät:** Unter `…/Vertragsverwaltung/?konto=2` läuft die App mit eigener, getrennter Anmeldung, zum Beispiel als Vorführkonto. Als eigenes Symbol zum Home-Bildschirm hinzufügen.
 
 ### 10. Dezember 2026 – Freigabe neuer Konten
