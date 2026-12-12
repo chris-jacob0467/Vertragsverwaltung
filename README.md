@@ -20,6 +20,11 @@ Eine kleine Web-App, mit der man Verträge, monatliche Fixkosten und Kündigungs
 
 ## Was sich geändert hat
 
+### 12. Dezember 2026 – Übersicht teilen
+- Neuer Knopf **„Übersicht teilen“** unter *Meine Daten* und in der Vertragsliste: erstellt eine **PDF-Übersicht** ausgewählter Kategorien (zum Beispiel nur Versicherungen) mit Beiträgen, Laufzeiten und Kündigungsterminen.
+- Man wählt selbst, ob Vertrags-/Kundennummern und Notizen hineinkommen. Fotos werden nie mitgeschickt.
+- Die PDF entsteht nur auf dem eigenen Gerät und wird über das Teilen-Menü verschickt, an wen man möchte. Es wird nichts automatisch an andere übertragen.
+
 ### 10. Dezember 2026 – Freigabe neuer Konten
 - **Neue Konten brauchen eine Freigabe:** Nach der Registrierung schickt man mit dem Knopf **„Freigabe anfragen“** eine fertige E-Mail an den Betreiber. Erst nach dem Eintrag in die Freigabeliste kann man Verträge speichern.
 - Die Sperre steckt in den **Firestore-Regeln** auf dem Server und lässt sich nicht umgehen. Daten gesperrter Konten bleiben erhalten.

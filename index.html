@@ -145,6 +145,10 @@ body.is-dragging { user-select: none; -webkit-user-select: none; cursor: grabbin
 .auth-foot { margin: 18px 0 0; text-align: center; font-size: .85rem; color: var(--muted); }
 .pill.future { background: var(--surface-2); color: var(--ink); border: 1px dashed var(--ink); }
 .move-list { display: grid; gap: 6px; }
+.share-cats { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px 12px; margin: 0; display: grid; gap: 8px; }
+.share-cats legend { font-size: .85rem; font-weight: 600; padding: 0 4px; }
+#shareCats { display: grid; gap: 8px; }
+.share-cats .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
 .move-opt { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 12px 14px; min-height: 48px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--fg); font: inherit; cursor: pointer; }
 .move-opt:hover { background: var(--surface-2); }
 .move-opt.sub { margin-left: 26px; width: calc(100% - 26px); min-height: 42px; padding: 9px 14px; }
@@ -439,6 +443,23 @@ legend { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-
   </div>
 </dialog>
 
+<!-- Übersicht teilen -->
+<dialog id="dlgShare" aria-labelledby="shareTitle">
+  <div class="dlg-head"><h2 id="shareTitle">Übersicht teilen</h2><button type="button" class="btn small" data-close>Schließen</button></div>
+  <div class="dlg-body">
+    <p class="sub" style="margin:0">Erstellt eine PDF-Übersicht der gewählten Verträge. Sie wird <strong>nur auf diesem Gerät</strong> erstellt. Sie entscheiden selbst, an wen Sie sie schicken. Fotos werden nicht mitgeschickt.</p>
+    <fieldset class="share-cats"><legend>Welche Kategorien?</legend><div id="shareCats"></div></fieldset>
+    <fieldset class="share-cats"><legend>Was soll drinstehen?</legend>
+      <label class="check"><input type="checkbox" id="sh_active" checked><span>Nur laufende Verträge (ohne gekündigte und beendete)</span></label>
+      <label class="check"><input type="checkbox" id="sh_numbers" checked><span>Vertrags- und Kundennummern</span></label>
+      <label class="check"><input type="checkbox" id="sh_notes"><span>Notizen</span></label>
+      <label class="check" id="sh_nameWrap"><input type="checkbox" id="sh_name" checked><span id="sh_nameLbl">Meinen Namen angeben</span></label>
+    </fieldset>
+    <p class="sub" id="shareCount" style="margin:0"></p>
+    <button type="button" class="btn primary" id="shareGo">PDF erstellen und teilen</button>
+  </div>
+</dialog>
+
 <!-- Foto zuschneiden -->
 <dialog id="dlgPhoto" aria-labelledby="photoTitle" data-no-backdrop>
   <div class="dlg-head"><h2 id="photoTitle">Ausschnitt wählen</h2><button type="button" class="btn small" data-close>Abbrechen</button></div>
@@ -534,6 +555,6 @@ legend { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-
   </div>
 </dialog>
 
-<script src="app.js?v=20"></script>
+<script src="app.js?v=21"></script>
 </body>
 </html>

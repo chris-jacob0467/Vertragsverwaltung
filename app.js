@@ -431,7 +431,7 @@ Mit freundlichen Grüßen
     const sumM = list.filter(x => isActive(x.c)).reduce((s, x) => s + monthlyNow(x.c), 0);
     return `
       <div class="section-head">
-        <div><h2>${state.cat ? esc(state.cat) : "Alle Verträge"}</h2><p class="sub">${list.length} angezeigt · ${esc(eur.format(sumM))} pro Monat aktiv${state.cat && state.contracts.some(c => (c.category || "Sonstiges") === state.cat) && state.renameCat !== state.cat ? ` · <button type="button" class="linkbtn" data-act="cat-rename">Kategorie umbenennen</button>` : ""}</p>
+        <div><h2>${state.cat ? esc(state.cat) : "Alle Verträge"}</h2><p class="sub">${list.length} angezeigt · ${esc(eur.format(sumM))} pro Monat aktiv${state.cat && state.contracts.some(c => (c.category || "Sonstiges") === state.cat) && state.renameCat !== state.cat ? ` · <button type="button" class="linkbtn" data-act="cat-rename">Kategorie umbenennen</button>` : ""}${state.contracts.length ? ` · <button type="button" class="linkbtn" data-act="share-open">Übersicht teilen</button>` : ""}</p>
           ${state.cat && state.renameCat === state.cat ? `<form id="formRename" class="rename-form">
             <label for="rn_name" class="sub">Neuer Name für „${esc(state.cat)}“ – oder eine vorhandene Kategorie, um die Verträge dorthin zu verschieben</label>
             <span style="display:flex;gap:6px;flex-wrap:wrap"><input id="rn_name" value="${esc(state.cat)}" autocomplete="off" required>
@@ -518,6 +518,11 @@ Mit freundlichen Grüßen
         </div>
         <div style="display:flex;justify-content:end;margin-top:14px"><button class="btn primary" type="submit" ${canWrite ? "" : "disabled"}>Speichern</button></div>
       </form>
+      <section class="panel" style="max-width:640px;margin-top:16px">
+        <h3>Übersicht teilen</h3>
+        <p class="sub">Erstellen Sie eine PDF-Übersicht ausgewählter Verträge, zum Beispiel nur Ihrer Versicherungen, und schicken Sie sie selbst an Ihren Berater, Partner oder wen Sie möchten. Die PDF entsteht nur auf Ihrem Gerät.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button type="button" class="btn" data-act="share-open" ${state.contracts.length ? "" : "disabled"}>Übersicht teilen</button></div>
+      </section>
       <section class="panel" style="max-width:640px;margin-top:16px">
         <h3>Sicherung &amp; Übertragung</h3>
         <p class="sub">Ihre Verträge werden automatisch verschlüsselt in der Cloud gespeichert und auf allen Ihren Geräten abgeglichen. Eine zusätzliche Sicherungsdatei, zum Beispiel in iCloud Drive („In Dateien sichern“), schützt Sie, falls Sie Passwort und Wiederherstellungscode verlieren. Achtung: Die Sicherungsdatei selbst ist nicht verschlüsselt.</p>
@@ -645,6 +650,151 @@ Mit freundlichen Grüßen
   }
   $("#moveList").addEventListener("click", (e) => { const b = e.target.closest("[data-mcat]"); if (b) doMove(b.dataset.mcat, b.dataset.msub); });
   $("#formMoveNew").addEventListener("submit", (e) => { e.preventDefault(); const v = $("#mv_new").value.trim(); if (v) doMove(matchCat(v) || v, ""); });
+
+  // ---------- Übersicht teilen (PDF, nur auf dem Gerät erzeugt) ----------
+  const RENEW_LABEL = { 0: "keine – endet automatisch", 1: "monatlich kündbar", 3: "um 3 Monate", 6: "um 6 Monate", 12: "um 12 Monate", 24: "um 24 Monate" };
+  const UNIT_LABEL = { m: ["Monat", "Monate"], w: ["Woche", "Wochen"], d: ["Tag", "Tage"] };
+  const dlgS = $("#dlgShare");
+  function shareSelection() {
+    const cats = [...document.querySelectorAll("#shareCats input:checked")].map(i => i.value);
+    const onlyActive = $("#sh_active").checked;
+    return state.contracts.filter(c => cats.includes(c.category || "Sonstiges") && (!onlyActive || isActive(c)));
+  }
+  function updateShareCount() {
+    const n = shareSelection().length;
+    $("#shareCount").textContent = n ? `${n} Vertr${n === 1 ? "ag" : "äge"} in der Übersicht.` : "Bitte mindestens eine Kategorie mit Verträgen wählen.";
+    $("#shareGo").disabled = !n;
+  }
+  function openShare(preCat) {
+    const counts = {}; for (const c of state.contracts) { const k = c.category || "Sonstiges"; counts[k] = (counts[k] || 0) + 1; }
+    const cats = orderCats(Object.keys(counts), (a, b) => a.localeCompare(b, "de"));
+    const pre = preCat && counts[preCat] ? preCat : (counts["Versicherungen"] ? "Versicherungen" : "");
+    $("#shareCats").innerHTML = cats.map(k => `<label class="check"><input type="checkbox" value="${esc(k)}" ${!pre || k === pre ? "checked" : ""}><span><span class="dot" style="background:${catColor(k)}"></span>${esc(k)} <span class="sub">(${counts[k]})</span></span></label>`).join("");
+    const name = state.profile && state.profile.name;
+    $("#sh_nameWrap").hidden = !name; $("#sh_name").checked = !!name;
+    $("#sh_nameLbl").textContent = name ? `Meinen Namen angeben (${name})` : "";
+    updateShareCount();
+    dlgS.showModal();
+  }
+  dlgS.addEventListener("change", updateShareCount);
+  $("#shareGo").addEventListener("click", async () => {
+    const list = shareSelection(); if (!list.length) return;
+    const opts = { numbers: $("#sh_numbers").checked, notes: $("#sh_notes").checked, name: $("#sh_name").checked && state.profile && state.profile.name };
+    let bytes;
+    try { bytes = buildOverviewPdf(list, opts); } catch (err) { console.error(err); toast("Die PDF konnte nicht erstellt werden."); return; }
+    const cats = [...new Set(list.map(c => c.category || "Sonstiges"))];
+    const label = cats.length === 1 ? cats[0] : "Auswahl";
+    const fname = `Vertragsuebersicht_${label.replace(/[^A-Za-z0-9ÄÖÜäöüß]+/g, "-")}_${new Date().toISOString().slice(0, 10)}.pdf`;
+    dlgS.close();
+    await saveFile(fname, bytes, "application/pdf");
+  });
+
+  // Kleiner PDF-Schreiber: A4, Helvetica, WinAnsi (deutsche Umlaute, €), automatischer Umbruch und Seitenwechsel.
+  const HELV = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
+  const WIN = { "€": 0x80, "‚": 0x82, "„": 0x84, "…": 0x85, "‘": 0x91, "’": 0x92, "“": 0x93, "”": 0x94, "•": 0x95, "–": 0x96, "—": 0x97 };
+  const WINW = { 0x80: 556, 0x82: 222, 0x84: 333, 0x85: 1000, 0x91: 222, 0x92: 222, 0x93: 333, 0x94: 333, 0x95: 350, 0x96: 556, 0x97: 1000 };
+  function winCode(ch) { const c = ch.codePointAt(0); if (c >= 32 && c < 127) return c; if (WIN[ch]) return WIN[ch]; if (c >= 160 && c <= 255) return c; if (c === 9 || c === 0x202F || c === 0x2009) return 32; return 63; }
+  function charW(code, bold) {
+    let w = code >= 32 && code < 127 ? HELV[code - 32] : WINW[code] || (code === 0xDF ? 611 : code >= 0xC0 && code <= 0xDE ? 722 : 556);
+    return bold ? w * 1.07 : w;
+  }
+  const textW = (str, size, bold) => [...str].reduce((s, ch) => s + charW(winCode(ch), bold), 0) * size / 1000;
+  function wrapText(str, maxW, size, bold) {
+    const out = [];
+    for (const para of String(str).split(/\r?\n/)) {
+      let line = "";
+      for (let word of para.split(/ +/)) {
+        while (textW(word, size, bold) > maxW) { // überlange Wörter hart umbrechen
+          let i = word.length; while (i > 1 && textW(word.slice(0, i), size, bold) > maxW) i--;
+          if (line) { out.push(line); line = ""; }
+          out.push(word.slice(0, i)); word = word.slice(i);
+        }
+        const t = line ? line + " " + word : word;
+        if (textW(t, size, bold) > maxW && line) { out.push(line); line = word; } else line = t;
+      }
+      out.push(line);
+    }
+    return out;
+  }
+  function pdfStr(str) { let o = "("; for (const ch of str) { const c = winCode(ch); o += c === 40 || c === 41 || c === 92 ? "\\" + String.fromCharCode(c) : String.fromCharCode(c); } return o + ")"; }
+  function buildOverviewPdf(list, opts) {
+    const W = 595.28, H = 841.89, L = 50, R = W - 50, TOP = H - 56, BOTTOM = 62, MAXW = R - L;
+    const pages = []; let ops, y;
+    const newPage = () => { ops = []; pages.push(ops); y = TOP; };
+    const need = (h) => { if (y - h < BOTTOM) newPage(); };
+    const text = (str, x, size, bold, gray) => ops.push(`BT ${gray != null ? gray + " g " : "0 g "}/${bold ? "F2" : "F1"} ${size} Tf ${x.toFixed(2)} ${y.toFixed(2)} Td ${pdfStr(str)} Tj ET`);
+    const para = (str, size, bold, gray, indent = 0, lead = 1.35) => {
+      for (const ln of wrapText(str, MAXW - indent, size, bold)) { need(size * lead); y -= size * lead; text(ln, L + indent, size, bold, gray); }
+    };
+    const rule = (gray = 0.82) => { ops.push(`${gray} G 0.6 w ${L} ${y.toFixed(2)} m ${R} ${y.toFixed(2)} l S`); };
+    newPage();
+    const now = new Date();
+    const own = (c) => monthly(c);
+    const act = list.filter(isActive);
+    const sumM = act.reduce((s, c) => s + monthlyNow(c), 0);
+    y += 4; para("Übersicht meiner Verträge", 20, true, 0.1);
+    y -= 4; para(`${opts.name ? opts.name + " · " : ""}erstellt am ${fmtDate(now)}`, 10, false, 0.35);
+    y -= 4; para(`${list.length} Vertr${list.length === 1 ? "ag" : "äge"} · laufende Kosten (eigener Anteil): ${eur.format(sumM)} pro Monat, ${eur.format(sumM * 12)} pro Jahr`, 10, false, 0.2);
+    y -= 10; rule(0.6);
+    const groups = {}; for (const c of list) { const k = c.category || "Sonstiges"; (groups[k] = groups[k] || []).push(c); }
+    for (const cat of orderCats(Object.keys(groups), (a, b) => a.localeCompare(b, "de"))) {
+      const cs = groups[cat].sort((a, b) => String(a.sub || "").localeCompare(String(b.sub || ""), "de") || String(a.name || "").localeCompare(String(b.name || ""), "de", { numeric: true }));
+      const gM = cs.filter(isActive).reduce((s, c) => s + monthlyNow(c), 0);
+      need(60); y -= 14;
+      para(`${cat}  (${cs.length})`, 14, true, 0.1);
+      y -= 2; para(`${eur.format(gM)} pro Monat`, 9.5, false, 0.4);
+      for (const c of cs) {
+        const s = schedule(c);
+        need(70); y -= 10; rule(); y -= 2;
+        para(`${c.name || "Ohne Namen"}${c.provider ? " – " + c.provider : ""}`, 11.5, true, 0.1);
+        const lines = [];
+        const st = c.status === "gekuendigt" ? "gekündigt" : c.status === "beendet" ? "beendet" : isFuture(c) ? `beginnt am ${fmtDate(parseISO(c.start))}` : "läuft";
+        lines.push(`${c.sub ? c.sub + " · " : ""}Status: ${st}`);
+        if (Number(c.cost)) {
+          let b = `Beitrag: ${eur.format(Number(c.cost))} ${INTERVAL_LABEL[Number(c.interval) || 1] || ""}`;
+          if (sharePct(c) < 100) b += ` · eigener Anteil ${String(sharePct(c)).replace(".", ",")} %: ${eur.format(myCost(c))}${c.shareWith ? ` (geteilt mit ${c.shareWith})` : ""}`;
+          b += ` · entspricht ${eur.format(own(c))} pro Monat`;
+          lines.push(b);
+        }
+        const t = [];
+        if (c.start) t.push(`Beginn: ${fmtDate(parseISO(c.start))}`);
+        if (Number(c.term)) t.push(`Mindestlaufzeit: ${c.term} Monate`);
+        if (c.renew !== undefined && c.renew !== "" && RENEW_LABEL[Number(c.renew)]) t.push(`Verlängerung: ${RENEW_LABEL[Number(c.renew)]}`);
+        if (Number(c.noticeVal)) { const u = UNIT_LABEL[c.noticeUnit || "m"] || UNIT_LABEL.m; t.push(`Kündigungsfrist: ${c.noticeVal} ${Number(c.noticeVal) === 1 ? u[0] : u[1]}`); }
+        if (t.length) lines.push(t.join(" · "));
+        if (isActive(c) && s.deadline) lines.push(`Kündigen bis: ${fmtDate(s.deadline)} · nächstes Vertragsende: ${fmtDate(s.end)}`);
+        else if (!isActive(c) && c.cancelledTo) lines.push(`Vertragsende: ${fmtDate(parseISO(c.cancelledTo))}`);
+        if (opts.numbers) { const n = []; if (c.contractNo) n.push(`Vertragsnummer: ${c.contractNo}`); if (c.customerNo) n.push(`Kundennummer: ${c.customerNo}`); if (n.length) lines.push(n.join(" · ")); }
+        for (const ln of lines) { y -= 1; para(ln, 9.5, false, 0.25, 0, 1.4); }
+        if (opts.notes && c.notes && String(c.notes).trim()) { y -= 1; para("Notizen: " + String(c.notes).trim(), 9.5, false, 0.35, 0, 1.4); }
+      }
+    }
+    y -= 18; need(40); rule(0.6); y -= 4;
+    para("Die Beträge berücksichtigen nur den eigenen Anteil. Kündigungstermine sind aus den eingetragenen Daten berechnet und ohne Gewähr. Bitte im Zweifel mit den Vertragsunterlagen abgleichen.", 8, false, 0.45);
+    // Fußzeile mit Seitenzahl
+    pages.forEach((o, i) => { o.push(`BT 0.55 g /F1 8 Tf ${L} 32 Td ${pdfStr("Erstellt mit Vertragsordner am " + fmtDate(now))} Tj ET`); const pg = `Seite ${i + 1} von ${pages.length}`; o.push(`BT 0.55 g /F1 8 Tf ${(R - textW(pg, 8, false)).toFixed(2)} 32 Td ${pdfStr(pg)} Tj ET`); });
+    // PDF zusammensetzen (alle Zeichen sind ein Byte, daher gilt Zeichenlänge = Bytelänge)
+    const objs = [];
+    objs[1] = "<< /Type /Catalog /Pages 2 0 R >>";
+    objs[3] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
+    objs[4] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>";
+    objs[5] = `<< /Producer ${pdfStr("Vertragsordner")} /Title ${pdfStr("Übersicht meiner Verträge")} >>`;
+    const kids = [];
+    pages.forEach((o, i) => {
+      const pid = 6 + i * 2, cid = pid + 1, body = o.join("\n");
+      kids.push(`${pid} 0 R`);
+      objs[pid] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${cid} 0 R >>`;
+      objs[cid] = `<< /Length ${body.length} >>\nstream\n${body}\nendstream`;
+    });
+    objs[2] = `<< /Type /Pages /Kids [${kids.join(" ")}] /Count ${pages.length} >>`;
+    let out = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n"; const offs = [];
+    for (let i = 1; i < objs.length; i++) { offs[i] = out.length; out += `${i} 0 obj\n${objs[i]}\nendobj\n`; }
+    const xref = out.length;
+    out += `xref\n0 ${objs.length}\n0000000000 65535 f \n` + offs.slice(1).map(o => String(o).padStart(10, "0") + " 00000 n \n").join("");
+    out += `trailer\n<< /Size ${objs.length} /Root 1 0 R /Info 5 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+    const bytes = new Uint8Array(out.length); for (let i = 0; i < out.length; i++) bytes[i] = out.charCodeAt(i) & 255;
+    return bytes;
+  }
 
   // Kategorie: vorhandene zum Antippen, neue werden angekündigt
   const knownCats = () => orderCats([...new Set([...CATEGORIES, ...state.contracts.map(x => x.category).filter(Boolean)])], (a, b) => a.localeCompare(b, "de"));
@@ -1488,6 +1638,7 @@ Mit freundlichen Grüßen
     else if (act === "move") openMove(id);
     else if (act === "forget-device") { await setRemember(false); await keyClear(); state.remembered = false; render(); toast("Dieses Gerät wird nicht mehr gemerkt"); }
     else if (act === "privacy") { $("#privBody").innerHTML = privacyHtml(); $("#dlgPrivacy").showModal(); }
+    else if (act === "share-open") { openShare(state.view === "vertraege" ? state.cat : ""); }
     else if (act === "cat-rename") { state.renameCat = state.cat; render(); const i = $("#rn_name"); if (i) { i.focus(); i.select(); } }
     else if (act === "cat-rename-cancel") { state.renameCat = null; render(); }
     else if (act === "reset-order") { try { await store.saveLayout({ catOrder: [] }); toast("Standard-Reihenfolge wiederhergestellt"); } catch (err) { toast(failMsg(err)); } }
